@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ikon Nerds Browser: burung hantu nerd berkacamata, indigo/teal. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- jambul telinga -->
+    <path
+        android:pathData="M30,34 L24,16 L42,26 Z"
+        android:fillColor="#7C5CFF" />
+    <path
+        android:pathData="M78,34 L84,16 L66,26 Z"
+        android:fillColor="#7C5CFF" />
+    <!-- wajah -->
+    <path
+        android:pathData="M54,20 m-34,0 a34,36 0 1,0 68,0 a34,36 0 1,0 -68,0"
+        android:fillColor="#151B2E"
+        android:strokeColor="#2DD4BF"
+        android:strokeWidth="3" />
+    <!-- kacamata nerd -->
+    <path
+        android:pathData="M39,50 m-13,0 a13,13 0 1,0 26,0 a13,13 0 1,0 -26,0"
+        android:fillColor="#0B0F1A"
+        android:strokeColor="#F4F6FF"
+        android:strokeWidth="4" />
+    <path
+        android:pathData="M69,50 m-13,0 a13,13 0 1,0 26,0 a13,13 0 1,0 -26,0"
+        android:fillColor="#0B0F1A"
+        android:strokeColor="#F4F6FF"
+        android:strokeWidth="4" />
+    <path
+        android:pathData="M52,48 L56,48"
+        android:strokeColor="#F4F6FF"
+        android:strokeWidth="4"
+        android:strokeLineCap="round" />
+    <!-- mata -->
+    <path
+        android:pathData="M39,50 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0"
+        android:fillColor="#2DD4BF" />
+    <path
+        android:pathData="M69,50 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0"
+        android:fillColor="#2DD4BF" />
+    <!-- paruh -->
+    <path
+        android:pathData="M54,62 L46,71 L62,71 Z"
+        android:fillColor="#FFCC00" />
+    <!-- perut -->
+    <path
+        android:pathData="M40,84 a16,10 0 0,0 28,0"
+        android:fillColor="#7C5CFF" />
+</vector>

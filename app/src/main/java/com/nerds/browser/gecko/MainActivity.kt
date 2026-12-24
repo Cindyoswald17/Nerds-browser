@@ -27,6 +27,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.PopupMenu
 import android.widget.Toast
 import android.app.Activity
 import android.app.AlertDialog
@@ -40,6 +41,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import org.mozilla.geckoview.AllowOrDeny
 import org.mozilla.geckoview.GeckoResult
+import org.mozilla.geckoview.GeckoRuntimeSettings
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoView
@@ -56,13 +58,24 @@ class MainActivity : Activity() {
     private var popupSession: GeckoSession? = null
     private lateinit var prefs: SharedPreferences
     @Volatile private var currentUrl: String = "https://example.com"
-    private var desktopMode = false
+    private var desktopMode = true // HP terlihat laptop: desktop sejak awal
     private var canGoBack = false
     private lateinit var progressBar: ProgressBar
     private lateinit var geckoViewRef: GeckoView
     private var extensionCount = 0
     private var privateTab = false
     private var showingPopup = false
+    // Tab sungguhan: tiap tab sesi Gecko sendiri, hitungan di toolbar
+    // dan daftar Tab mengikuti jumlah ini (bukan selalu 1).
+    private class TabInfo(
+        val session: GeckoSession,
+        var url: String,
+        val privateMode: Boolean
+    )
+    private val tabs = mutableListOf<TabInfo>()
+    private var activeTabIndex = 0
+    private lateinit var tabCountView: TextView
+    private lateinit var installBar: Button
 
     private val museExecutor = object : MuseBridgeService.CommandExecutor {
         override fun execute(cmd: JSONObject): JSONObject = executeMuseCommand(cmd)
@@ -73,6 +86,11 @@ class MainActivity : Activity() {
     companion object {
         private const val REQ_PICK_XPI = 4101
         private const val REQ_PICK_CRX = 4102
+        // UA laptop Windows Chrome: situs & sistem membaca HP ini
+        // sebagai laptop desktop, bukan HP Android.
+        private const val DESKTOP_UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+                "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
         // Runtime Gecko hanya boleh dibuat sekali per proses.
         private var sharedRuntime: GeckoRuntime? = null
@@ -199,7 +217,7 @@ class MainActivity : Activity() {
         val goButton = iconBtn("➜").apply {
             setOnClickListener { loadFromAddressBar() }
         }
-        val tabCount = TextView(this).apply {
+        tabCountView = TextView(this).apply {
             text = "1"
             textSize = 14f
             setTextColor(Color.parseColor("#F4F6FF"))
@@ -209,14 +227,14 @@ class MainActivity : Activity() {
             setOnClickListener { showTabDialog() }
         }
         val menuButton = iconBtn("⋮").apply {
-            setOnClickListener { showMainMenu() }
+            setOnClickListener { showMainMenu(it) }
         }
         toolbar.addView(backButton)
         toolbar.addView(fwdButton)
         toolbar.addView(reloadButton)
         toolbar.addView(addressBar)
         toolbar.addView(goButton)
-        toolbar.addView(tabCount)
+        toolbar.addView(tabCountView)
         toolbar.addView(menuButton)
 
         // Bilah bawah persis v1.8: Beranda · Airdrop · Tools · Tab · Menu
@@ -251,7 +269,7 @@ class MainActivity : Activity() {
                         1 -> showAirdropDialog()
                         2 -> loadAssetPage("tools.html")
                         3 -> showTabDialog()
-                        else -> showMainMenu()
+                        else -> showMainMenu(it)
                     }
                 }
             }
@@ -293,19 +311,38 @@ class MainActivity : Activity() {
             )
         }
 
+        // Bilah pasang ekstensi: muncul sendiri di halaman Chrome Web
+        // Store / AMO, jadi tidak perlu berburu menu Ekstensi.
+        installBar = Button(this).apply {
+            text = "⬇ Pasang ekstensi ini"
+            isAllCaps = false
+            textSize = 15f
+            setTextColor(Color.parseColor("#0B0F1A"))
+            background = rounded("#2DD4BF", 14)
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(48)
+            ).apply { setMargins(dp(10), dp(4), dp(10), dp(4)) }
+            setOnClickListener { installCurrentPageExtension() }
+        }
         root.addView(toolbar)
         root.addView(progressBar)
         root.addView(statusBar)
         root.addView(geckoView)
+        root.addView(installBar)
         root.addView(bottomBar)
         setContentView(root)
 
         geckoViewRef = geckoView
-        runtime = sharedRuntime ?: GeckoRuntime.create(this).also { sharedRuntime = it }
+        runtime = sharedRuntime ?: createRuntime().also { sharedRuntime = it }
         session = GeckoSession()
+        tabs += TabInfo(session, "nerds://home.html", false)
+        activeTabIndex = 0
         attachDelegates(session)
+        applyDesktopIdentity(session)
         session.open(runtime)
         geckoView.setSession(session)
+        updateTabCount()
 
         setupExtensionDelegates()
         installBridgeExtension()
@@ -317,6 +354,49 @@ class MainActivity : Activity() {
         val startUrl = intent?.dataString
         if (!startUrl.isNullOrEmpty()) session.loadUri(startUrl)
         else loadAssetPage("home.html")
+    }
+
+    /**
+     * Semua ekstensi bisa dipasang: pref xpinstall.signatures.required
+     * dimatikan lewat config YAML GeckoView (embedder bukan Firefox
+     * rilis, pref ini dihormati), jadi .xpi hasil konversi .crx Chrome
+     * dan .xpi tanpa tanda tangan Mozilla tetap bisa dipasang.
+     * Identitas laptop: UA Chrome Windows desktop sejak awal.
+     */
+    private fun createRuntime(): GeckoRuntime {
+        val config = File(filesDir, "geckoview-config.yaml")
+        try {
+            config.writeText(
+                "prefs:\n" +
+                    "  xpinstall.signatures.required: false\n" +
+                    "  extensions.install.requireBuiltInCerts: false\n" +
+                    "  extensions.autoDisableScopes: 0\n" +
+                    "  extensions.enabledScopes: 15\n" +
+                    "  general.useragent.override: \"" + DESKTOP_UA + "\"\n"
+            )
+        } catch (ignored: Exception) {
+        }
+        val settings = GeckoRuntimeSettings.Builder()
+            .configFilePath(config.absolutePath)
+            .aboutConfigEnabled(true)
+            .build()
+        return GeckoRuntime.create(this, settings)
+    }
+
+    private fun applyDesktopIdentity(s: GeckoSession) {
+        if (desktopMode) {
+            s.settings.userAgentMode =
+                org.mozilla.geckoview.GeckoSessionSettings.USER_AGENT_MODE_DESKTOP
+            s.settings.viewportMode =
+                org.mozilla.geckoview.GeckoSessionSettings.VIEWPORT_MODE_DESKTOP
+            s.settings.userAgentOverride = DESKTOP_UA
+        } else {
+            s.settings.userAgentMode =
+                org.mozilla.geckoview.GeckoSessionSettings.USER_AGENT_MODE_MOBILE
+            s.settings.viewportMode =
+                org.mozilla.geckoview.GeckoSessionSettings.VIEWPORT_MODE_MOBILE
+            s.settings.userAgentOverride = null
+        }
     }
 
     private fun attachDelegates(s: GeckoSession) {
@@ -348,7 +428,16 @@ class MainActivity : Activity() {
                 hasUserGesture: Boolean
             ) {
                 if (!url.isNullOrEmpty()) {
+                    tabs.firstOrNull { it.session === session }?.url =
+                        if (url.startsWith("data:text/html")) {
+                            tabs.firstOrNull { it.session === session }?.url
+                                ?: "nerds://home.html"
+                        } else {
+                            url
+                        }
+                    if (session !== this@MainActivity.session) return
                     currentUrl = url
+                    updateInstallBar(url)
                     if (!addressBar.hasFocus()) {
                         addressBar.setText(
                             when {
@@ -401,6 +490,8 @@ class MainActivity : Activity() {
                 "data:text/html;charset=utf-8," + Uri.encode(html)
             )
             currentUrl = "nerds://$name"
+            tabs.getOrNull(activeTabIndex)?.url = currentUrl
+            updateInstallBar(currentUrl)
             if (!addressBar.hasFocus()) addressBar.setText("")
         } catch (e: Exception) {
             session.loadUri("https://www.google.com/")
@@ -426,7 +517,7 @@ class MainActivity : Activity() {
 
     // Menu titik tiga (⋮) persis Nerds Browser WebView (screenshot Geral
     // 25 Des 2026): Pusat Airdrop, Tools, Tab, Ekstensi, Muse, dst.
-    private fun showMainMenu() {
+    private fun showMainMenu(anchor: View) {
         refreshExtensionCount()
         val dark = prefs.getBoolean("dark_page", false)
         val options = arrayOf(
@@ -449,36 +540,65 @@ class MainActivity : Activity() {
             "Salin tautan",
             "Lihat sumber halaman",
             "Bagikan halaman",
-            if (desktopMode) "Mode desktop: aktif" else "Mode desktop",
+            if (desktopMode) "Mode desktop (laptop): aktif" else "Mode desktop (laptop)",
             "⟳ Muat ulang"
         )
-        AlertDialog.Builder(this)
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> showAirdropDialog()
-                    1 -> loadAssetPage("tools.html")
-                    2 -> newTab(privateMode = false)
-                    3 -> newTab(privateMode = true)
-                    4 -> showExtensionDialog()
-                    5 -> showMuseDialog()
-                    6 -> session.loadUri("https://chromewebstore.google.com")
-                    7 -> addBookmark()
-                    8 -> showUrlList("Penanda", "bookmarks")
-                    9 -> showUrlList("Riwayat", "history")
-                    10 -> showDownloads()
-                    11 -> findInPage()
-                    12 -> readerMode()
-                    13 -> translatePage()
-                    14 -> toggleDarkPage()
-                    15 -> screenshotPage()
-                    16 -> copyLink()
-                    17 -> viewSource()
-                    18 -> sharePage()
-                    19 -> toggleDesktopMode()
-                    else -> session.reload()
-                }
+        // PopupMenu menempel di tombol ⋮ kanan atas / Menu kanan bawah,
+        // rata kanan, tidak menutup tengah layar seperti AlertDialog.
+        val popup = PopupMenu(this, anchor, Gravity.END)
+        options.forEachIndexed { index, title ->
+            popup.menu.add(0, index, index, title)
+        }
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                0 -> showAirdropDialog()
+                1 -> loadAssetPage("tools.html")
+                2 -> newTab(privateMode = false)
+                3 -> newTab(privateMode = true)
+                4 -> showExtensionDialog()
+                5 -> showMuseDialog()
+                6 -> session.loadUri("https://chromewebstore.google.com")
+                7 -> addBookmark()
+                8 -> showUrlList("Penanda", "bookmarks")
+                9 -> showUrlList("Riwayat", "history")
+                10 -> showDownloads()
+                11 -> findInPage()
+                12 -> readerMode()
+                13 -> translatePage()
+                14 -> toggleDarkPage()
+                15 -> screenshotPage()
+                16 -> copyLink()
+                17 -> viewSource()
+                18 -> sharePage()
+                19 -> toggleDesktopMode()
+                else -> session.reload()
             }
-            .show()
+            true
+        }
+        popup.show()
+    }
+
+    private fun updateTabCount() {
+        if (::tabCountView.isInitialized) {
+            tabCountView.text = tabs.size.coerceAtLeast(1).toString()
+        }
+    }
+
+    private fun switchTab(index: Int) {
+        val tab = tabs.getOrNull(index) ?: return
+        activeTabIndex = index
+        session = tab.session
+        privateTab = tab.privateMode
+        showingPopup = false
+        currentUrl = tab.url
+        geckoViewRef.setSession(tab.session)
+        if (!addressBar.hasFocus()) {
+            addressBar.setText(
+                if (tab.url.startsWith("http")) tab.url else ""
+            )
+        }
+        updateInstallBar(tab.url)
+        updateTabCount()
     }
 
     private fun newTab(privateMode: Boolean) {
@@ -487,16 +607,30 @@ class MainActivity : Activity() {
             .build()
         val fresh = GeckoSession(settings)
         attachDelegates(fresh)
+        applyDesktopIdentity(fresh)
         fresh.open(runtime)
-        session = fresh
-        privateTab = privateMode
-        showingPopup = false
-        geckoViewRef.setSession(fresh)
+        tabs += TabInfo(fresh, "nerds://home.html", privateMode)
+        switchTab(tabs.lastIndex)
         loadAssetPage("home.html")
         toast(
-            if (privateMode) "Tab privat: riwayat tidak disimpan"
-            else "Tab baru"
+            if (privateMode) "Tab privat baru (${tabs.size} tab)"
+            else "Tab baru (${tabs.size} tab)"
         )
+    }
+
+    private fun closeActiveTab() {
+        val removed = tabs.getOrNull(activeTabIndex) ?: return
+        tabs.removeAt(activeTabIndex)
+        try {
+            removed.session.close()
+        } catch (ignored: Exception) {
+        }
+        if (tabs.isEmpty()) {
+            newTab(privateMode = false)
+            return
+        }
+        switchTab(activeTabIndex.coerceAtMost(tabs.lastIndex))
+        toast("Tab ditutup (${tabs.size} tab)")
     }
 
     private fun loadStringList(key: String): MutableList<String> {
@@ -711,13 +845,31 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun cleanTabLabel(tab: TabInfo, index: Int): String {
+        val where = when {
+            tab.url == "nerds://home.html" -> "Beranda"
+            tab.url == "nerds://tools.html" -> "Tools"
+            tab.url.startsWith("data:") -> "Beranda"
+            else -> try {
+                java.net.URI(tab.url).host ?: tab.url.take(48)
+            } catch (e: Exception) {
+                tab.url.take(48)
+            }
+        }
+        val mark = if (index == activeTabIndex) "● " else "○ "
+        val priv = if (tab.privateMode) " (privat)" else ""
+        return "$mark${index + 1}. $where$priv"
+    }
+
     private fun showTabDialog() {
+        val labels = tabs.mapIndexed { i, tab -> cleanTabLabel(tab, i) }
+            .toTypedArray()
         AlertDialog.Builder(this)
-            .setTitle(if (privateTab) "Tab privat (1)" else "Tab (1)")
-            .setMessage(currentUrl)
+            .setTitle("Tab (${tabs.size})")
+            .setItems(labels) { _, which -> switchTab(which) }
             .setPositiveButton("Tab baru") { _, _ -> newTab(false) }
             .setNeutralButton("Tab privat") { _, _ -> newTab(true) }
-            .setNegativeButton("Tutup", null)
+            .setNegativeButton("Tutup tab ini") { _, _ -> closeActiveTab() }
             .show()
     }
 
@@ -927,21 +1079,11 @@ class MainActivity : Activity() {
      */
     private fun toggleDesktopMode() {
         desktopMode = !desktopMode
-        session.settings.userAgentMode = if (desktopMode) {
-            org.mozilla.geckoview.GeckoSessionSettings.USER_AGENT_MODE_DESKTOP
-        } else {
-            org.mozilla.geckoview.GeckoSessionSettings.USER_AGENT_MODE_MOBILE
-        }
-        session.settings.viewportMode = if (desktopMode) {
-            org.mozilla.geckoview.GeckoSessionSettings.VIEWPORT_MODE_DESKTOP
-        } else {
-            org.mozilla.geckoview.GeckoSessionSettings.VIEWPORT_MODE_MOBILE
-        }
-        session.settings.useTrackingProtection = true
+        tabs.forEach { applyDesktopIdentity(it.session) }
         statusBar.text = if (desktopMode) {
-            "Mode desktop aktif (UA desktop + tracking protection)"
+            "Mode laptop aktif: situs membaca HP ini sebagai laptop Windows"
         } else {
-            "Mode mobile aktif"
+            "Mode HP aktif"
         }
         session.reload()
     }
@@ -1070,22 +1212,26 @@ class MainActivity : Activity() {
                     throw Exception("url wajib http/https")
                 }
                 onUi { session.loadUri(url) }
-                JSONObject().put("url", url).put("tab_id", 1)
+                JSONObject().put("url", url).put("tab_id", activeTabIndex + 1)
             }
             "search" -> {
                 val query = args.optString("query", "")
                 val url = "https://www.google.com/search?q=" +
                     java.net.URLEncoder.encode(query, "UTF-8")
                 onUi { session.loadUri(url) }
-                JSONObject().put("url", url).put("tab_id", 1)
+                JSONObject().put("url", url).put("tab_id", activeTabIndex + 1)
             }
-            "list_tabs" -> JSONObject().put(
-                "tabs",
-                JSONArray().put(
-                    JSONObject().put("tab_id", 1)
-                        .put("url", currentUrl).put("active", true)
-                )
-            )
+            "list_tabs" -> {
+                val arr = JSONArray()
+                tabs.forEachIndexed { i, tab ->
+                    arr.put(
+                        JSONObject().put("tab_id", i + 1)
+                            .put("url", tab.url)
+                            .put("active", i == activeTabIndex)
+                    )
+                }
+                JSONObject().put("tabs", arr)
+            }
             "back" -> {
                 onUi { session.goBack() }
                 JSONObject().put("ok", true)
@@ -1311,8 +1457,10 @@ class MainActivity : Activity() {
                             "$extensionName versi Chrome sudah diunduh dan " +
                                 "dikonversi (${xpiFile.name}), tapi Gecko " +
                                 "menolaknya: ${error?.message}\n\n" +
-                                "Ekstensi di browser ini wajib bertanda " +
-                                "tangan Mozilla (AMO). Wallet Chrome seperti " +
+                                "Browser ini sudah mengizinkan ekstensi tanpa " +
+                                "tanda tangan Mozilla, jadi kegagalan ini " +
+                                "biasanya API Chrome-only yang tidak ada di " +
+                                "Gecko. Wallet Chrome seperti " +
                                 "OKX/Rabby tidak punya versi Firefox resmi — " +
                                 "klonnya di AMO berbahaya, jangan dipasang. " +
                                 "Untuk OKX pakai Titanium; di sini cari versi " +
@@ -1335,6 +1483,11 @@ class MainActivity : Activity() {
             "Dark Reader",
             "Tampermonkey"
         )
+        // Slug resmi langsung: pencarian "MetaMask" di AMO Android
+        // hanya memunculkan klon palsu, slug resmi ether-metamask aman.
+        val slugs = arrayOf(
+            "", "ublock-origin", "ether-metamask", "darkreader", "tampermonkey"
+        )
         AlertDialog.Builder(this)
             .setTitle("Katalog Firefox (AMO) — sekali ketuk pasang")
             .setItems(quick) { _, which ->
@@ -1353,11 +1506,47 @@ class MainActivity : Activity() {
                         .setNegativeButton("Batal", null)
                         .show()
                 } else {
-                    searchAmo(quick[which].substringBefore(" ("))
+                    installFromAmoSlug(slugs[which])
                 }
             }
             .setNegativeButton("Tutup", null)
             .show()
+    }
+
+    /** Bilah hijau pasang ekstensi di halaman Web Store / AMO. */
+    private fun updateInstallBar(url: String) {
+        if (!::installBar.isInitialized) return
+        val storeId = chromeWebStoreId(url)
+        val slug = amoSlug(url)
+        when {
+            storeId != null -> {
+                val name = chromeWebStoreSlug(url)
+                    .replaceFirstChar { it.uppercase() }
+                installBar.text =
+                    "⬇ Pasang ekstensi ini" +
+                        if (name.isNotEmpty()) ": $name" else ""
+                installBar.visibility = View.VISIBLE
+            }
+            slug != null -> {
+                installBar.text = "⬇ Pasang ekstensi ini (AMO)"
+                installBar.visibility = View.VISIBLE
+            }
+            else -> installBar.visibility = View.GONE
+        }
+    }
+
+    private fun installCurrentPageExtension() {
+        val storeId = chromeWebStoreId(currentUrl)
+        val slug = amoSlug(currentUrl)
+        val name = chromeWebStoreSlug(currentUrl).lowercase()
+        when {
+            // MetaMask ada versi Firefox resmi: pasang itu, bukan .crx.
+            storeId != null && name.contains("metamask") ->
+                installFromAmoSlug("ether-metamask")
+            storeId != null -> installFromWebStore(storeId)
+            slug != null -> installFromAmoSlug(slug)
+            else -> showExtensionDialog()
+        }
     }
 
     private val dangerousWalletNames = listOf(
@@ -1387,7 +1576,7 @@ class MainActivity : Activity() {
             try {
                 val api = "https://addons.mozilla.org/api/v5/addons/search/" +
                     "?q=" + java.net.URLEncoder.encode(query, "UTF-8") +
-                    "&app=firefox_android&type=extension&page_size=10"
+                    "&app=android&type=extension&page_size=10"
                 val json = JSONObject(String(downloadBytes(api), Charsets.UTF_8))
                 val results = json.optJSONArray("results") ?: JSONArray()
                 val items = mutableListOf<Pair<String, String>>()
@@ -1471,10 +1660,10 @@ class MainActivity : Activity() {
                 AlertDialog.Builder(this)
                     .setTitle("Gagal pasang ekstensi")
                     .setMessage(
-                        "${error?.message}\n\nEkstensi wajib .xpi " +
-                            "bertanda tangan Mozilla (dari katalog AMO). " +
-                            "Ekstensi Chrome (.crx) tidak bisa langsung " +
-                            "dipasang di Gecko."
+                        "${error?.message}\n\nSemua ekstensi diizinkan " +
+                            "di browser ini (tanpa tanda tangan Mozilla). " +
+                            "Kalau tetap gagal, ekstensinya memakai API " +
+                            "Chrome-only yang tidak ada di Gecko."
                     )
                     .setPositiveButton("Buka katalog AMO") { _, _ ->
                         showAmoSearchDialog()
@@ -1672,10 +1861,10 @@ class MainActivity : Activity() {
                                 AlertDialog.Builder(this@MainActivity)
                                     .setTitle("Gagal pasang .xpi")
                                     .setMessage(
-                                        "${error?.message}\n\nBerkas .xpi " +
-                                            "wajib bertanda tangan Mozilla. " +
-                                            "Pasang dari katalog AMO agar " +
-                                            "sekali ketuk berhasil."
+                                        "${error?.message}\n\nSemua ekstensi diizinkan " +
+                                            "di browser ini. Kalau tetap " +
+                                            "gagal, paketnya rusak atau API " +
+                                            "Chrome-only."
                                     )
                                     .setPositiveButton("Buka katalog AMO") { _, _ ->
                                         showAmoSearchDialog()

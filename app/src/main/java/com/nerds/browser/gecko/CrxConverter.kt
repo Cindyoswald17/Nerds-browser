@@ -11,11 +11,9 @@ import java.util.zip.ZipOutputStream
 /**
  * Konversi .crx (Chrome) -> paket WebExtension gaya .xpi (Firefox/Gecko).
  *
- * Jujur soal batasnya: hasil konversi TIDAK bertanda tangan Mozilla, jadi
- * WebExtensionController.install() akan menolaknya. Paket hasil hanya bisa
- * dipakai bila (a) ditandatangani lewat AMO, atau (b) dibundel sebagai
- * built-in extension di APK (installBuiltIn, tanpa tanda tangan).
- * Konverter ini berguna untuk audit kompatibilitas + menyiapkan paketnya.
+ * Hasil konversi tidak bertanda tangan Mozilla, tapi Nerds Browser
+ * mematikan xpinstall.signatures.required, jadi tetap bisa dipasang.
+ * Batasnya tinggal API Chrome-only yang tidak ada di Gecko.
  */
 object CrxConverter {
 
@@ -153,9 +151,8 @@ object CrxConverter {
                 zip.closeEntry()
             }
         }
-        blockers += "Paket hasil konversi tidak bertanda tangan Mozilla: " +
-            "install() GeckoView akan menolak. Tandatangani lewat AMO atau " +
-            "bundel sebagai built-in extension di APK."
+        warnings += "Paket tanpa tanda tangan Mozilla: diizinkan di " +
+            "Nerds Browser (xpinstall.signatures.required=false)."
         return Result(out.toByteArray(), name, warnings, blockers)
     }
 
