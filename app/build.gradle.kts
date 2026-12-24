@@ -30,8 +30,8 @@ android {
         applicationId = "com.nerds.browser.gecko"
         minSdk = 26
         targetSdk = 34 // 35 memaksa edge-to-edge, bilah bawah bentrok nav bar HP
-        versionCode = 10
-        versionName = "0.10.0-gecko"
+        versionCode = 11
+        versionName = "0.11.0-gecko"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -51,7 +51,7 @@ android {
     }
 
     signingConfigs {
-        getByName("debug") {
+        named("debug") {
             storeFile = nerdsDebugKeystore
             storePassword = "android"
             keyAlias = "androiddebugkey"
