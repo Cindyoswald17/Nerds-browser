@@ -8,6 +8,16 @@ plugins {
 // perbaikan terasa "sama aja". Keystore debug ini publik (bukan rahasia
 // produksi) dan dibundel base64 agar ikut snapshot teks.
 
+// Decode keystore debug tetap dari base64 (teks, ikut snapshot push).
+// Tanpa ini tiap build CI tanda tangannya beda dan APK baru error
+// saat dipasang menimpa APK lama di HP.
+val nerdsDebugKeystore = layout.buildDirectory.file("nerds-debug.keystore").get().asFile
+nerdsDebugKeystore.parentFile.mkdirs()
+nerdsDebugKeystore.writeBytes(
+    java.util.Base64.getMimeDecoder()
+        .decode(file("debug.keystore.b64").readText())
+)
+
 android {
     namespace = "com.nerds.browser.gecko"
     compileSdk = 35
@@ -20,8 +30,8 @@ android {
         applicationId = "com.nerds.browser.gecko"
         minSdk = 26
         targetSdk = 34 // 35 memaksa edge-to-edge, bilah bawah bentrok nav bar HP
-        versionCode = 8
-        versionName = "0.8.0-gecko"
+        versionCode = 9
+        versionName = "0.9.0-gecko"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -40,7 +50,19 @@ android {
         }
     }
 
+    signingConfigs {
+        getByName("debug") {
+            storeFile = nerdsDebugKeystore
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = false
         }
