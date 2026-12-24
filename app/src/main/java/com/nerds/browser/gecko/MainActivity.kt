@@ -6,8 +6,13 @@ import android.net.Uri
 import android.graphics.Bitmap
 import android.os.Bundle
 import android.util.Base64
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.text.InputType
 import android.view.Gravity
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.content.Context
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -65,26 +70,66 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         prefs = getSharedPreferences(MuseBridgeService.PREFS, MODE_PRIVATE)
 
+        // Aesthetic gelap indigo/teal, toolbar DUA baris.
+        // Bug lama: 5 tombol + bilah alamat sebaris di layar ~360dp,
+        // tombol memakan semua lebar dan EditText menyusut ke ~0
+        // (tidak terlihat, tidak bisa diketik). Baris 1 khusus
+        // kembali + alamat (lebar penuh) + Buka; baris 2 chip menu.
+        fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+        fun rounded(fill: String, stroke: String? = null): GradientDrawable =
+            GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(16).toFloat()
+                setColor(Color.parseColor(fill))
+                if (stroke != null) setStroke(dp(1), Color.parseColor(stroke))
+            }
+        fun chipButton(label: String, fill: String, fg: String): Button =
+            Button(this).apply {
+                text = label
+                isAllCaps = false
+                textSize = 13f
+                setTextColor(Color.parseColor(fg))
+                background = rounded(fill)
+                minWidth = 0
+                minimumWidth = 0
+                minHeight = dp(40)
+                minimumHeight = dp(40)
+                setPadding(dp(10), 0, dp(10), 0)
+            }
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#0B1020"))
         }
 
         val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(16, 12, 16, 12)
+            setPadding(dp(10), dp(10), dp(10), dp(4))
         }
-        val backButton = Button(this).apply {
-            text = "‹"
+        val backButton = chipButton("‹", "#1A2340", "#E8ECF8").apply {
+            textSize = 20f
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(46))
             setOnClickListener { session.goBack() }
         }
         addressBar = EditText(this).apply {
             hint = "Alamat atau kata kunci"
+            setHintTextColor(Color.parseColor("#8A94B8"))
+            setTextColor(Color.WHITE)
+            textSize = 15f
             isSingleLine = true
+            isFocusable = true
+            isFocusableInTouchMode = true
+            setSelectAllOnFocus(true)
+            inputType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_VARIATION_URI or
+                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             imeOptions = EditorInfo.IME_ACTION_GO
+            background = rounded("#161E38", "#2A3766")
+            setPadding(dp(14), 0, dp(14), 0)
             layoutParams = LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
-            )
+                0, dp(46), 1f
+            ).apply { setMargins(dp(8), 0, dp(8), 0) }
             setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == EditorInfo.IME_ACTION_GO) {
                     loadFromAddressBar()
@@ -94,33 +139,43 @@ class MainActivity : Activity() {
                 }
             }
         }
-        val goButton = Button(this).apply {
-            text = "Buka"
+        val goButton = chipButton("Buka", "#0D9488", "#FFFFFF").apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(46)
+            )
             setOnClickListener { loadFromAddressBar() }
-        }
-        val extButton = Button(this).apply {
-            text = "Ekstensi"
-            setOnClickListener { showExtensionDialog() }
-        }
-        val museButton = Button(this).apply {
-            text = "Muse"
-            setOnClickListener { showMuseDialog() }
-        }
-        val desktopButton = Button(this).apply {
-            text = "Desktop"
-            setOnClickListener { toggleDesktopMode() }
         }
         toolbar.addView(backButton)
         toolbar.addView(addressBar)
         toolbar.addView(goButton)
-        toolbar.addView(extButton)
-        toolbar.addView(museButton)
-        toolbar.addView(desktopButton)
+
+        val menuRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(10), dp(2), dp(10), dp(6))
+        }
+        val extButton = chipButton("🧩 Ekstensi", "#1A2340", "#C7D2FE").apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
+                .apply { setMargins(0, 0, dp(6), 0) }
+            setOnClickListener { showExtensionDialog() }
+        }
+        val museButton = chipButton("✦ Muse", "#1A2340", "#5EEAD4").apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
+                .apply { setMargins(0, 0, dp(6), 0) }
+            setOnClickListener { showMuseDialog() }
+        }
+        val desktopButton = chipButton("🖥 Desktop", "#1A2340", "#C7D2FE").apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
+            setOnClickListener { toggleDesktopMode() }
+        }
+        menuRow.addView(extButton)
+        menuRow.addView(museButton)
+        menuRow.addView(desktopButton)
 
         statusBar = TextView(this).apply {
             text = "Nerds Browser Gecko — memuat engine…"
-            setPadding(16, 4, 16, 4)
-            textSize = 12f
+            setTextColor(Color.parseColor("#7DD3C8"))
+            setPadding(dp(14), dp(2), dp(14), dp(6))
+            textSize = 11f
         }
 
         val geckoView = GeckoView(this).apply {
@@ -130,6 +185,7 @@ class MainActivity : Activity() {
         }
 
         root.addView(toolbar)
+        root.addView(menuRow)
         root.addView(statusBar)
         root.addView(geckoView)
         setContentView(root)
@@ -175,6 +231,10 @@ class MainActivity : Activity() {
                 java.net.URLEncoder.encode(input, "UTF-8")
         }
         session.loadUri(url)
+        addressBar.clearFocus()
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE)
+            as? InputMethodManager
+        imm?.hideSoftInputFromWindow(addressBar.windowToken, 0)
     }
 
     private fun installBridgeExtension() {

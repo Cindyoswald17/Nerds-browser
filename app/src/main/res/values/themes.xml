@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.NerdsGecko" parent="android:Theme.Material.NoActionBar" />
+    <!-- Aesthetic gelap indigo/teal selaras toolbar Nerds Browser Gecko -->
+    <style name="Theme.NerdsGecko" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0B1020</item>
+        <item name="android:statusBarColor">#0B1020</item>
+        <item name="android:navigationBarColor">#0B1020</item>
+        <item name="android:colorAccent">#14B8A6</item>
+        <item name="android:textColorPrimary">#E8ECF8</item>
+    </style>
 </resources>
