@@ -403,7 +403,7 @@ class MainActivity : Activity() {
             currentUrl = "nerds://$name"
             if (!addressBar.hasFocus()) addressBar.setText("")
         } catch (e: Exception) {
-            session.loadUri("https://duckduckgo.com/")
+            session.loadUri("https://www.google.com/")
         }
     }
 
@@ -413,7 +413,7 @@ class MainActivity : Activity() {
         val url = when {
             input.startsWith("http://") || input.startsWith("https://") -> input
             input.contains(".") && !input.contains(" ") -> "https://$input"
-            else -> "https://duckduckgo.com/?q=" +
+            else -> "https://www.google.com/search?q=" +
                 java.net.URLEncoder.encode(input, "UTF-8")
         }
         session.loadUri(url)
@@ -1074,7 +1074,7 @@ class MainActivity : Activity() {
             }
             "search" -> {
                 val query = args.optString("query", "")
-                val url = "https://duckduckgo.com/?q=" +
+                val url = "https://www.google.com/search?q=" +
                     java.net.URLEncoder.encode(query, "UTF-8")
                 onUi { session.loadUri(url) }
                 JSONObject().put("url", url).put("tab_id", 1)
