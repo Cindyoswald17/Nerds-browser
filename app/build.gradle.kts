@@ -7,11 +7,46 @@ plugins {
 // APK baru gagal menimpa APK lama di HP (signature mismatch) sehingga
 // perbaikan terasa "sama aja". Keystore debug ini publik (bukan rahasia
 // produksi) dan dibundel base64 agar ikut snapshot teks.
-val nerdsDebugKeystore = file("nerds-debug.keystore")
-if (!nerdsDebugKeystore.exists()) {
-    nerdsDebugKeystore.writeBytes(
-        java.util.Base64.getMimeDecoder().decode(
-            """
+
+android {
+    namespace = "com.nerds.browser.gecko"
+    compileSdk = 35
+    ndkVersion = "26.3.11579264"
+
+    defaultConfig {
+        // Sengaja beda dari Nerds Browser WebView (com.nerds.browser) supaya
+        // versi Gecko bisa dipasang berdampingan untuk tes tanpa bentrok
+        // tanda tangan / menimpa pairing yang sudah jalan.
+        applicationId = "com.nerds.browser.gecko"
+        minSdk = 26
+        targetSdk = 34 // 35 memaksa edge-to-edge, bilah bawah bentrok nav bar HP
+        versionCode = 5
+        versionName = "0.5.0-gecko"
+
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
+        externalNativeBuild {
+            cmake {
+                cppFlags += "-std=c++17"
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+
+    signingConfigs {
+        create("nerdsDebug") {
+            val ks = file("nerds-debug.keystore")
+            if (!ks.exists()) {
+                ks.writeBytes(
+                    java.util.Base64.getMimeDecoder().decode(
+                        """
 MIIKdgIBAzCCCiAGCSqGSIb3DQEHAaCCChEEggoNMIIKCTCCBcAGCSqGSIb3DQEHAaCCBbEEggWt
 MIIFqTCCBaUGCyqGSIb3DQEMCgECoIIFQDCCBTwwZgYJKoZIhvcNAQUNMFkwOAYJKoZIhvcNAQUM
 MCsEFKa3YrWVb7XJwPLbtNxL5TQWa5I5AgInEAIBIDAMBggqhkiG9w0CCQUAMB0GCWCGSAFlAwQB
@@ -61,45 +96,10 @@ nqILa7SBhIbSFmm13/uwMqhlpClov8gRZ7f7lwgo0+/4who2nvowTTAxMA0GCWCGSAFlAwQCAQUA
 BCBY5HmN9zgEdpsz0TBVC0E3TKncCxTlfu5kDMvjnHWIcAQUjGXrVwKPMkkG1rquDXb4ZN861RQC
 AicQ
             """.trimIndent()
-        )
-    )
-}
-
-android {
-    namespace = "com.nerds.browser.gecko"
-    compileSdk = 35
-    ndkVersion = "26.3.11579264"
-
-    defaultConfig {
-        // Sengaja beda dari Nerds Browser WebView (com.nerds.browser) supaya
-        // versi Gecko bisa dipasang berdampingan untuk tes tanpa bentrok
-        // tanda tangan / menimpa pairing yang sudah jalan.
-        applicationId = "com.nerds.browser.gecko"
-        minSdk = 26
-        targetSdk = 34 // 35 memaksa edge-to-edge, bilah bawah bentrok nav bar HP
-        versionCode = 5
-        versionName = "0.5.0-gecko"
-
-        ndk {
-            abiFilters += listOf("arm64-v8a")
-        }
-        externalNativeBuild {
-            cmake {
-                cppFlags += "-std=c++17"
+                    )
+                )
             }
-        }
-    }
-
-    externalNativeBuild {
-        cmake {
-            path = file("src/main/cpp/CMakeLists.txt")
-            version = "3.22.1"
-        }
-    }
-
-    signingConfigs {
-        create("nerdsDebug") {
-            storeFile = nerdsDebugKeystore
+            storeFile = ks
             storePassword = "android"
             keyAlias = "androiddebugkey"
             keyPassword = "android"
