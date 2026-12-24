@@ -1,0 +1,1 @@
+{"background":{"scripts":["background.js"]},"browser_specific_settings":{"gecko":{"id":"nerds-bridge@nerds.browser"}},"description":"Jembatan ekstensi Nerds Browser ke engine C++","manifest_version":2,"name":"Nerds Core Bridge","permissions":["nativeMessaging","tabs","<all_urls>"],"version":"1.0"}
