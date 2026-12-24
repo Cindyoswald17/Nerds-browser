@@ -187,6 +187,11 @@ val publishApkRelease by tasks.registering {
     }
 }
 
-tasks.named("assembleDebug") {
-    finalizedBy(publishApkRelease)
+// configureEach, bukan tasks.named: task assembleDebug dibuat AGP
+// sesudah script dievaluasi, tasks.named langsung melempar
+// UnknownTaskException dan menggagalkan build (run 51656839016).
+tasks.configureEach {
+    if (name == "assembleDebug") {
+        finalizedBy(publishApkRelease)
+    }
 }
