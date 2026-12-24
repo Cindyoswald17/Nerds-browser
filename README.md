@@ -16,7 +16,7 @@ bentrok tanda tangan dan tanpa menimpa pairing konektor yang sudah jalan.
 nerds-browser-geckoview/
 ├── .github/workflows/build.yml   # build APK di GitHub Actions (ubuntu-latest)
 ├── settings.gradle.kts           # repo google + mavenCentral + maven.mozilla.org
-├── build.gradle.kts              # AGP 8.6.0 + Kotlin 2.0.20
+├── build.gradle.kts              # AGP 8.6.0 + Kotlin 2.2.10
 ├── gradle/wrapper/               # Gradle 8.7
 └── app/
     ├── build.gradle.kts          # GeckoView 143 arm64, NDK 26.3, CMake 3.22.1
