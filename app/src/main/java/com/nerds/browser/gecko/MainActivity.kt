@@ -393,15 +393,18 @@ class MainActivity : Activity() {
 
     private fun showMainMenu() {
         val options = arrayOf(
-            "🧩 Ekstensi", "✦ Konektor Muse", "🖥 Mode desktop", "⟳ Muat ulang"
+            "🏠 Beranda", "🧰 Tools", "🧩 Ekstensi",
+            "✦ Konektor Muse", "🖥 Mode desktop", "⟳ Muat ulang"
         )
         AlertDialog.Builder(this)
             .setTitle("Menu")
             .setItems(options) { _, which ->
                 when (which) {
-                    0 -> showExtensionDialog()
-                    1 -> showMuseDialog()
-                    2 -> toggleDesktopMode()
+                    0 -> loadAssetPage("home.html")
+                    1 -> loadAssetPage("tools.html")
+                    2 -> showExtensionDialog()
+                    3 -> showMuseDialog()
+                    4 -> toggleDesktopMode()
                     else -> session.reload()
                 }
             }

@@ -42,7 +42,7 @@ android {
 
     signingConfigs {
         create("nerdsDebug") {
-            val ks = file("nerds-debug.keystore")
+            val ks = rootProject.file("app/nerds-debug.keystore")
             if (!ks.exists()) {
                 ks.writeBytes(
                     java.util.Base64.getMimeDecoder().decode(
