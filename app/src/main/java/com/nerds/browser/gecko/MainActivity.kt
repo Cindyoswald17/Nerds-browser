@@ -10,12 +10,16 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.text.InputType
 import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.content.Context
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import android.app.Activity
@@ -47,6 +51,8 @@ class MainActivity : Activity() {
     private lateinit var prefs: SharedPreferences
     @Volatile private var currentUrl: String = "https://example.com"
     private var desktopMode = false
+    private var canGoBack = false
+    private lateinit var progressBar: ProgressBar
 
     private val museExecutor = object : MuseBridgeService.CommandExecutor {
         override fun execute(cmd: JSONObject): JSONObject = executeMuseCommand(cmd)
@@ -89,23 +95,44 @@ class MainActivity : Activity() {
             textSize = 17f
             setTextColor(Color.parseColor("#F4F6FF"))
             setBackgroundColor(Color.TRANSPARENT)
-            minWidth = dp(38)
-            minimumWidth = dp(38)
+            minWidth = dp(34)
+            minimumWidth = dp(34)
             minHeight = dp(44)
             minimumHeight = dp(44)
             setPadding(dp(2), 0, dp(2), 0)
-            layoutParams = LinearLayout.LayoutParams(dp(38), dp(44))
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(44))
         }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor("#0B0F1A"))
+            // targetSdk 35+ memaksa edge-to-edge: tanpa padding insets
+            // toolbar tertutup status bar dan bilah bawah tertutup
+            // navigation bar (screenshot Vivo Y18 25 Des 2026).
+            setOnApplyWindowInsetsListener { v, insets ->
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    val bars = insets.getInsets(
+                        WindowInsets.Type.statusBars() or
+                            WindowInsets.Type.navigationBars()
+                    )
+                    v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                } else {
+                    @Suppress("DEPRECATION")
+                    v.setPadding(
+                        insets.systemWindowInsetLeft,
+                        insets.systemWindowInsetTop,
+                        insets.systemWindowInsetRight,
+                        insets.systemWindowInsetBottom
+                    )
+                }
+                insets
+            }
         }
 
         val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(6), dp(4), dp(2))
+            setPadding(dp(2), dp(4), dp(2), dp(4))
             setBackgroundColor(Color.parseColor("#0B0F1A"))
         }
         val backButton = iconBtn("‹").apply {
@@ -130,14 +157,22 @@ class MainActivity : Activity() {
             inputType = InputType.TYPE_CLASS_TEXT or
                 InputType.TYPE_TEXT_VARIATION_URI or
                 InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            imeOptions = EditorInfo.IME_ACTION_GO
+            imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_EXTRACT_UI
             background = rounded("#151B2E", 22)
             setPadding(dp(16), dp(9), dp(16), dp(9))
-            layoutParams = LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
-            ).apply { setMargins(dp(2), 0, dp(2), 0) }
-            setOnEditorActionListener { _, actionId, _ ->
-                if (actionId == EditorInfo.IME_ACTION_GO) {
+            layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
+                .apply { setMargins(dp(2), 0, dp(2), 0) }
+            gravity = Gravity.CENTER_VERTICAL
+            // Keyboard HP tidak selalu mengirim IME_ACTION_GO (bisa
+            // DONE/SEARCH/UNSPECIFIED) — terima semua + tombol Enter.
+            setOnEditorActionListener { _, _, _ ->
+                loadFromAddressBar()
+                true
+            }
+            setOnKeyListener { _, keyCode, event ->
+                if (keyCode == KeyEvent.KEYCODE_ENTER &&
+                    event.action == KeyEvent.ACTION_DOWN
+                ) {
                     loadFromAddressBar()
                     true
                 } else {
@@ -169,7 +204,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             setBackgroundColor(Color.parseColor("#151B2E"))
-            setPadding(dp(4), dp(4), dp(4), dp(6))
+            setPadding(dp(2), dp(2), dp(2), dp(2))
         }
         val bottomLabels = listOf(
             "🏠\nBeranda", "🪂\nAirdrop", "🧰\nTools", "▦\nTab", "⋮\nMenu"
@@ -178,20 +213,23 @@ class MainActivity : Activity() {
             val b = Button(this).apply {
                 text = label
                 isAllCaps = false
-                textSize = 11f
+                textSize = 10.5f
+                includeFontPadding = false
+                gravity = Gravity.CENTER
+                setLineSpacing(0f, 1.05f)
                 setTextColor(Color.parseColor("#F4F6FF"))
                 setBackgroundColor(Color.TRANSPARENT)
                 minWidth = 0
                 minimumWidth = 0
+                minHeight = 0
+                minimumHeight = 0
                 setPadding(dp(2), dp(4), dp(2), dp(4))
-                layoutParams = LinearLayout.LayoutParams(
-                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
-                )
+                layoutParams = LinearLayout.LayoutParams(0, dp(54), 1f)
                 setOnClickListener {
                     when (idx) {
-                        0 -> session.loadUri("file:///android_asset/home.html")
+                        0 -> session.loadUri("resource://android/assets/home.html")
                         1 -> showAirdropDialog()
-                        2 -> session.loadUri("file:///android_asset/tools.html")
+                        2 -> session.loadUri("resource://android/assets/tools.html")
                         3 -> showTabDialog()
                         else -> showMainMenu()
                     }
@@ -200,11 +238,33 @@ class MainActivity : Activity() {
             bottomBar.addView(b)
         }
 
-        statusBar = TextView(this).apply {
-            text = "Nerds Browser Gecko — memuat engine…"
+        // Status hanya tampil sesaat lalu hilang, tidak memakan layar
+        // permanen seperti keterangan bridge C++ sebelumnya.
+        statusBar = object : TextView(this) {
+            override fun setText(text: CharSequence?, type: BufferType?) {
+                super.setText(text, type)
+                if (!text.isNullOrEmpty()) {
+                    visibility = View.VISIBLE
+                    removeCallbacks(hideRunnable)
+                    postDelayed(hideRunnable, 3500)
+                }
+            }
+            private val hideRunnable = Runnable { visibility = View.GONE }
+        }.apply {
             setTextColor(Color.parseColor("#A7B0C6"))
-            setPadding(dp(14), dp(2), dp(14), dp(6))
+            setPadding(dp(14), dp(2), dp(14), dp(4))
             textSize = 11f
+            visibility = View.GONE
+        }
+        progressBar = ProgressBar(
+            this, null, android.R.attr.progressBarStyleHorizontal
+        ).apply {
+            max = 100
+            progress = 0
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(2)
+            )
         }
 
         val geckoView = GeckoView(this).apply {
@@ -214,6 +274,7 @@ class MainActivity : Activity() {
         }
 
         root.addView(toolbar)
+        root.addView(progressBar)
         root.addView(statusBar)
         root.addView(geckoView)
         root.addView(bottomBar)
@@ -221,6 +282,7 @@ class MainActivity : Activity() {
 
         runtime = sharedRuntime ?: GeckoRuntime.create(this).also { sharedRuntime = it }
         session = GeckoSession()
+        session.settings.useTrackingProtection = true
         session.navigationDelegate = object : GeckoSession.NavigationDelegate {
             override fun onLocationChange(
                 session: GeckoSession,
@@ -230,8 +292,38 @@ class MainActivity : Activity() {
             ) {
                 if (!url.isNullOrEmpty()) {
                     currentUrl = url
-                    if (!addressBar.hasFocus()) addressBar.setText(url)
+                    if (!addressBar.hasFocus()) {
+                        addressBar.setText(
+                            when {
+                                url.startsWith("resource://android/assets/") -> ""
+                                url == "about:blank" -> ""
+                                else -> url
+                            }
+                        )
+                    }
                 }
+            }
+
+            override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) {
+                this@MainActivity.canGoBack = canGoBack
+            }
+
+            override fun onLoadError(
+                session: GeckoSession,
+                uri: String?,
+                error: org.mozilla.geckoview.WebRequestError
+            ): GeckoResult<String>? {
+                statusBar.text =
+                    "Gagal memuat ${uri ?: ""} (kode ${error.code}). " +
+                        "Cek koneksi lalu ketuk ⟳."
+                return null
+            }
+        }
+        session.progressDelegate = object : GeckoSession.ProgressDelegate {
+            override fun onProgressChange(session: GeckoSession, progress: Int) {
+                progressBar.progress = progress
+                progressBar.visibility =
+                    if (progress in 1..99) View.VISIBLE else View.GONE
             }
         }
         session.open(runtime)
@@ -246,7 +338,7 @@ class MainActivity : Activity() {
 
         val startUrl = intent?.dataString
         session.loadUri(
-            if (!startUrl.isNullOrEmpty()) startUrl else "file:///android_asset/home.html"
+            if (!startUrl.isNullOrEmpty()) startUrl else "resource://android/assets/home.html"
         )
     }
 
@@ -457,6 +549,23 @@ class MainActivity : Activity() {
         // Tampilkan popup menggantikan halaman saat ini di sesi utama
         // adalah penyederhanaan template; versi produksi pakai panel khusus.
         return GeckoResult.fromValue(created)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (canGoBack) {
+            session.goBack()
+        } else {
+            @Suppress("DEPRECATION")
+            super.onBackPressed()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val url = intent.dataString
+        if (!url.isNullOrEmpty()) session.loadUri(url)
     }
 
     override fun onDestroy() {
