@@ -70,7 +70,8 @@ class MainActivity : Activity() {
     private class TabInfo(
         val session: GeckoSession,
         var url: String,
-        val privateMode: Boolean
+        val privateMode: Boolean,
+        var title: String = ""
     )
     private val tabs = mutableListOf<TabInfo>()
     private var activeTabIndex = 0
@@ -436,8 +437,17 @@ class MainActivity : Activity() {
                             url
                         }
                     if (session !== this@MainActivity.session) return
-                    currentUrl = url
-                    updateInstallBar(url)
+                    // Halaman aset (Beranda/Tools) dimuat sebagai data URI:
+                    // jangan biarkan data:text/html bocor ke judul tab,
+                    // bilah alamat, salin tautan, atau daftar Muse.
+                    currentUrl = if (url.startsWith("data:text/html")) {
+                        tabs.getOrNull(activeTabIndex)?.url
+                            ?.takeIf { it.startsWith("nerds://") }
+                            ?: "nerds://home.html"
+                    } else {
+                        url
+                    }
+                    updateInstallBar(currentUrl)
                     if (!addressBar.hasFocus()) {
                         addressBar.setText(
                             when {
@@ -471,6 +481,14 @@ class MainActivity : Activity() {
                 return null
             }
         }
+        s.contentDelegate = object : GeckoSession.ContentDelegate {
+            override fun onTitleChange(session: GeckoSession, title: String?) {
+                if (!title.isNullOrBlank()) {
+                    tabs.firstOrNull { it.session === session }?.title =
+                        title.trim().take(80)
+                }
+            }
+        }
         s.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onProgressChange(session: GeckoSession, progress: Int) {
                 progressBar.progress = progress
@@ -490,7 +508,10 @@ class MainActivity : Activity() {
                 "data:text/html;charset=utf-8," + Uri.encode(html)
             )
             currentUrl = "nerds://$name"
-            tabs.getOrNull(activeTabIndex)?.url = currentUrl
+            tabs.getOrNull(activeTabIndex)?.let {
+                it.url = currentUrl
+                it.title = if (name == "tools.html") "Tools" else "Beranda"
+            }
             updateInstallBar(currentUrl)
             if (!addressBar.hasFocus()) addressBar.setText("")
         } catch (e: Exception) {
@@ -847,6 +868,8 @@ class MainActivity : Activity() {
 
     private fun cleanTabLabel(tab: TabInfo, index: Int): String {
         val where = when {
+            tab.title.isNotEmpty() &&
+                !tab.url.startsWith("nerds://") -> tab.title
             tab.url == "nerds://home.html" -> "Beranda"
             tab.url == "nerds://tools.html" -> "Tools"
             tab.url.startsWith("data:") -> "Beranda"
