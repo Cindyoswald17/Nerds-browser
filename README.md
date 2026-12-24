@@ -16,10 +16,10 @@ bentrok tanda tangan dan tanpa menimpa pairing konektor yang sudah jalan.
 nerds-browser-geckoview/
 ├── .github/workflows/build.yml   # build APK di GitHub Actions (ubuntu-latest)
 ├── settings.gradle.kts           # repo google + mavenCentral + maven.mozilla.org
-├── build.gradle.kts              # AGP 8.5.2 + Kotlin 2.0.20
+├── build.gradle.kts              # AGP 8.6.0 + Kotlin 2.0.20
 ├── gradle/wrapper/               # Gradle 8.7
 └── app/
-    ├── build.gradle.kts          # GeckoView 162 arm64, NDK 26.3, CMake 3.22.1
+    ├── build.gradle.kts          # GeckoView 143 arm64, NDK 26.3, CMake 3.22.1
     └── src/main/
         ├── AndroidManifest.xml
         ├── java/com/nerds/browser/gecko/
@@ -79,5 +79,14 @@ APK debug di runner gratis dan mengunggahnya sebagai artifact
 
 Template awal menyebut GeckoView `130.0.20240903112500` — versi itu
 tidak ada di maven.mozilla.org (yang tersedia untuk 130 adalah
-`130.0.20240829075237` dan `130.0.20240913135723`). Proyek ini memakai
-rilis terbaru saat dibuat: `162.0.20261218144139`.
+`130.0.20240829075237` dan `130.0.20240913135723`).
+
+Proyek ini memakai GeckoView `143.0.20251003115653`, bukan yang
+terbaru. Alasan: GeckoView 162 menarik androidx.core 1.19.1 yang
+mewajibkan compileSdk 37 + AGP 9.1, sehingga `checkDebugAarMetadata`
+gagal di CI (run 51632126017, 25 Des 2026). GeckoView 143 adalah
+rilis terbaru yang transitifnya (androidx.core 1.16.0,
+minCompileSdk 35, min AGP 8.6.0) masih cocok dengan compileSdk 35 +
+AGP 8.6.0 + Gradle 8.7 di workflow CI. Naik ke GeckoView lebih baru
+berarti migrasi toolchain: AGP 9.1.1+, Gradle 9.3.1+, compileSdk 37,
+dan platform android-37 di workflow.

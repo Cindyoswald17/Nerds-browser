@@ -58,5 +58,12 @@ android {
 dependencies {
     // GeckoView prebuilt resmi Mozilla: WebExtension API bawaan,
     // tanpa compile engine dari source.
-    implementation("org.mozilla.geckoview:geckoview-arm64-v8a:162.0.20261218144139")
+    // Versi 143 dipilih sadar: GeckoView 162 menarik androidx.core
+    // 1.19.1 yang mewajibkan compileSdk 37 + AGP 9.1 (checkDebugAarMetadata
+    // gagal di CI 25 Des 2026, run 51632126017). GeckoView 143 adalah
+    // rilis terbaru yang transitifnya (androidx.core 1.16.0) masih cocok
+    // compileSdk 35 + AGP 8.6.0 + Gradle 8.7, jadi workflow CI tidak
+    // perlu diubah. Naik ke GeckoView lebih baru = migrasi AGP 9.1.1+,
+    // Gradle 9.3.1+, compileSdk 37, platform android-37 di workflow.
+    implementation("org.mozilla.geckoview:geckoview-arm64-v8a:143.0.20251003115653")
 }
