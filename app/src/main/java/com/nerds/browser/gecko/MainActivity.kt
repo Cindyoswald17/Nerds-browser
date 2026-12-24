@@ -74,6 +74,12 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Paksa konten di antara status bar & navigation bar (anti
+        // bentrok tombol back HP): targetSdk 34 + decorFits=true,
+        // padding insets di root jadi cadangan bila edge-to-edge.
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(true)
+        }
         prefs = getSharedPreferences(MuseBridgeService.PREFS, MODE_PRIVATE)
 
         // Tampilan seperti Nerds Browser v1.8/2.0 (WebView):
@@ -180,6 +186,9 @@ class MainActivity : Activity() {
                 }
             }
         }
+        val goButton = iconBtn("➜").apply {
+            setOnClickListener { loadFromAddressBar() }
+        }
         val tabCount = TextView(this).apply {
             text = "1"
             textSize = 14f
@@ -196,6 +205,7 @@ class MainActivity : Activity() {
         toolbar.addView(fwdButton)
         toolbar.addView(reloadButton)
         toolbar.addView(addressBar)
+        toolbar.addView(goButton)
         toolbar.addView(tabCount)
         toolbar.addView(menuButton)
 
@@ -227,9 +237,9 @@ class MainActivity : Activity() {
                 layoutParams = LinearLayout.LayoutParams(0, dp(54), 1f)
                 setOnClickListener {
                     when (idx) {
-                        0 -> session.loadUri("resource://android/assets/home.html")
+                        0 -> loadAssetPage("home.html")
                         1 -> showAirdropDialog()
-                        2 -> session.loadUri("resource://android/assets/tools.html")
+                        2 -> loadAssetPage("tools.html")
                         3 -> showTabDialog()
                         else -> showMainMenu()
                     }
@@ -295,7 +305,7 @@ class MainActivity : Activity() {
                     if (!addressBar.hasFocus()) {
                         addressBar.setText(
                             when {
-                                url.startsWith("resource://android/assets/") -> ""
+                                url.startsWith("resource://android/assets/") || url.startsWith("data:text/html") -> ""
                                 url == "about:blank" -> ""
                                 else -> url
                             }
@@ -337,9 +347,24 @@ class MainActivity : Activity() {
         MuseBridgeService.startIfNeeded(this)
 
         val startUrl = intent?.dataString
-        session.loadUri(
-            if (!startUrl.isNullOrEmpty()) startUrl else "resource://android/assets/home.html"
-        )
+        if (!startUrl.isNullOrEmpty()) session.loadUri(startUrl)
+        else loadAssetPage("home.html")
+    }
+
+    // Beranda/Tools dari aset sebagai data URI: resource://android/
+    // assets/ untuk halaman top-level menghasilkan about:blank di
+    // GeckoView (screenshot Vivo Y18 25 Des 2026), data URI pasti tampil.
+    private fun loadAssetPage(name: String) {
+        try {
+            val html = assets.open(name).bufferedReader().use { it.readText() }
+            session.loadUri(
+                "data:text/html;charset=utf-8," + Uri.encode(html)
+            )
+            currentUrl = "nerds://$name"
+            if (!addressBar.hasFocus()) addressBar.setText("")
+        } catch (e: Exception) {
+            session.loadUri("https://duckduckgo.com/")
+        }
     }
 
     private fun loadFromAddressBar() {
@@ -424,7 +449,7 @@ class MainActivity : Activity() {
                         "nerds_core"
                     )
                     registerActionDelegate(ext)
-                    statusBar.text = "Bridge ekstensi aktif — menunggu pesan dari C++ bridge"
+                    // bridge aktif diam-diam, tanpa keterangan permanen di atas
                 },
                 { error ->
                     statusBar.text = "Bridge ekstensi error: ${error?.message}"
