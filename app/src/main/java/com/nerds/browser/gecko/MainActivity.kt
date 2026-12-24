@@ -26,6 +26,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.PopupMenu
 import android.widget.Toast
@@ -755,7 +756,7 @@ class MainActivity : Activity() {
                     },
                     { error ->
                         runOnUiThread {
-                            toast("Cari gagal: ${error?.message}")
+                            toast("Cari gagal: ${errorText(error)}")
                         }
                     }
                 )
@@ -834,7 +835,7 @@ class MainActivity : Activity() {
                 }.start()
             },
             { error ->
-                runOnUiThread { toast("Screenshot gagal: ${error?.message}") }
+                runOnUiThread { toast("Screenshot gagal: ${errorText(error)}") }
             }
         )
     }
@@ -939,7 +940,7 @@ class MainActivity : Activity() {
                     // bridge aktif diam-diam, tanpa keterangan permanen di atas
                 },
                 { error ->
-                    statusBar.text = "Bridge ekstensi error: ${error?.message}"
+                    statusBar.text = "Bridge ekstensi error: ${errorText(error)}"
                 }
             )
     }
@@ -1381,6 +1382,75 @@ class MainActivity : Activity() {
         return Regex("/addon/([^/?#]+)").find(url)?.groupValues?.get(1)
     }
 
+
+    /**
+     * Dialog daftar dengan pembatas antar pilihan. AlertDialog.setItems
+     * bawaan Android tidak menggambar garis pemisah di tema gelap ini,
+     * jadi pilihan Ekstensi/Tools terlihat menyatu tanpa batas
+     * (keluhan Geral 25 Des 2026). Setiap baris di sini dipisah garis
+     * 1dp, padding lega, dan efek sentuh (ripple).
+     */
+    private fun showDividedListDialog(
+        title: String,
+        labels: List<String>,
+        actions: List<() -> Unit>
+    ) {
+        fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(4), 0, dp(4))
+        }
+        lateinit var dialog: AlertDialog
+        labels.forEachIndexed { index, label ->
+            if (index > 0) {
+                list.addView(View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, dp(1)
+                    ).apply { setMargins(dp(20), 0, dp(20), 0) }
+                    setBackgroundColor(Color.parseColor("#3A4566"))
+                })
+            }
+            list.addView(TextView(this).apply {
+                text = label
+                textSize = 16f
+                setTextColor(Color.parseColor("#F4F6FF"))
+                setPadding(dp(20), dp(15), dp(20), dp(15))
+                isClickable = true
+                isFocusable = true
+                val ripple = android.util.TypedValue()
+                theme.resolveAttribute(
+                    android.R.attr.selectableItemBackground, ripple, true
+                )
+                setBackgroundResource(ripple.resourceId)
+                setOnClickListener {
+                    dialog.dismiss()
+                    actions.getOrNull(index)?.invoke()
+                }
+            })
+        }
+        dialog = AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(ScrollView(this).apply { addView(list) })
+            .setNegativeButton("Tutup", null)
+            .create()
+        dialog.show()
+    }
+
+    /** Pesan error Gecko sering null; tampilkan kelas + penyebabnya. */
+    private fun errorText(error: Throwable?): String {
+        if (error == null) return "Gecko tidak memberi detail error"
+        val message = error.message?.takeIf { it.isNotBlank() }
+        val cause = error.cause?.message?.takeIf { it.isNotBlank() }
+        return when {
+            message != null && cause != null -> "$message ($cause)"
+            message != null -> message
+            cause != null -> cause
+            else -> "${error.javaClass.simpleName} tanpa pesan " +
+                "(Gecko menolak paketnya, biasanya manifest/API " +
+                "Chrome-only yang tidak ada di engine Firefox)"
+        }
+    }
+
     private fun showExtensionDialog() {
         refreshExtensionCount()
         val labels = mutableListOf<String>()
@@ -1407,11 +1477,7 @@ class MainActivity : Activity() {
         actions += { pickExtensionFile(REQ_PICK_CRX) }
         labels += "Konversi .crx Chrome dari URL"
         actions += { showConvertCrxDialog() }
-        AlertDialog.Builder(this)
-            .setTitle("Ekstensi")
-            .setItems(labels.toTypedArray()) { _, which -> actions[which]() }
-            .setNegativeButton("Tutup", null)
-            .show()
+        showDividedListDialog("Ekstensi", labels, actions)
     }
 
     private fun downloadBytes(url: String): ByteArray {
@@ -1444,7 +1510,10 @@ class MainActivity : Activity() {
                 val outFile = File(dir, "$safeName-converted.xpi")
                 outFile.writeBytes(result.xpiBytes)
                 runOnUiThread {
-                    tryInstallConverted(outFile, result.name, nameGuess)
+                    tryInstallConverted(
+                        outFile, result.name, nameGuess,
+                        result.blockers + result.warnings
+                    )
                 }
             } catch (e: Exception) {
                 runOnUiThread {
@@ -1459,7 +1528,8 @@ class MainActivity : Activity() {
     private fun tryInstallConverted(
         xpiFile: File,
         extensionName: String,
-        amoQuery: String
+        amoQuery: String,
+        details: List<String> = emptyList()
     ) {
         statusBar.text = "Memasang $extensionName…"
         runtime.webExtensionController
@@ -1477,17 +1547,33 @@ class MainActivity : Activity() {
                     AlertDialog.Builder(this)
                         .setTitle("Belum bisa dipasang di Gecko")
                         .setMessage(
-                            "$extensionName versi Chrome sudah diunduh dan " +
+                            "Penyebabnya: $extensionName adalah ekstensi " +
+                                "Chrome (Manifest V3), sedangkan browser " +
+                                "ini memakai engine Gecko/Firefox. Paketnya " +
+                                "sudah diunduh dari Chrome Web Store dan " +
                                 "dikonversi (${xpiFile.name}), tapi Gecko " +
-                                "menolaknya: ${error?.message}\n\n" +
-                                "Browser ini sudah mengizinkan ekstensi tanpa " +
-                                "tanda tangan Mozilla, jadi kegagalan ini " +
-                                "biasanya API Chrome-only yang tidak ada di " +
-                                "Gecko. Wallet Chrome seperti " +
-                                "OKX/Rabby tidak punya versi Firefox resmi — " +
-                                "klonnya di AMO berbahaya, jangan dipasang. " +
-                                "Untuk OKX pakai Titanium; di sini cari versi " +
-                                "Firefox resminya di katalog AMO."
+                                "menolak memasangnya.\n\n" +
+                                "Detail penolakan: ${errorText(error)}\n\n" +
+                                (if (details.isNotEmpty()) {
+                                    "Catatan konversi:\n" +
+                                        details.take(6).joinToString("\n") {
+                                            "• $it"
+                                        } + "\n\n"
+                                } else {
+                                    ""
+                                }) +
+                                "Ini bukan soal tanda tangan — ekstensi " +
+                                "tanpa tanda tangan Mozilla sudah " +
+                                "diizinkan di sini. Yang mentok adalah " +
+                                "API Chrome-only di dalam ekstensinya " +
+                                "yang tidak ada di Gecko. Wallet Chrome " +
+                                "seperti OKX/Rabby tidak menerbitkan " +
+                                "versi Firefox resmi, dan klonnya di AMO " +
+                                "berbahaya (bisa mencuri seed) — jangan " +
+                                "dipasang. Untuk Rabby/OKX pakai Titanium " +
+                                "(engine Chromium); di browser ini pakai " +
+                                "MetaMask versi Firefox resmi dari " +
+                                "katalog AMO."
                         )
                         .setPositiveButton("Cari di katalog AMO") { _, _ ->
                             searchAmo(query)
@@ -1511,9 +1597,10 @@ class MainActivity : Activity() {
         val slugs = arrayOf(
             "", "ublock-origin", "ether-metamask", "darkreader", "tampermonkey"
         )
-        AlertDialog.Builder(this)
-            .setTitle("Katalog Firefox (AMO) — sekali ketuk pasang")
-            .setItems(quick) { _, which ->
+        showDividedListDialog(
+            "Katalog Firefox (AMO) — sekali ketuk pasang",
+            quick.toList(),
+            quick.indices.map { which -> {
                 if (which == 0) {
                     val input = EditText(this).apply {
                         hint = "Nama ekstensi, mis. uBlock"
@@ -1531,9 +1618,8 @@ class MainActivity : Activity() {
                 } else {
                     installFromAmoSlug(slugs[which])
                 }
-            }
-            .setNegativeButton("Tutup", null)
-            .show()
+            } }
+        )
     }
 
     /** Bilah hijau pasang ekstensi di halaman Web Store / AMO. */
@@ -1629,13 +1715,11 @@ class MainActivity : Activity() {
                         toast("Tidak ketemu di AMO: $query")
                         return@runOnUiThread
                     }
-                    AlertDialog.Builder(this)
-                        .setTitle("Hasil AMO: $query")
-                        .setItems(items.map { it.first }.toTypedArray()) { _, which ->
-                            installXpiFromUrl(items[which].second)
-                        }
-                        .setNegativeButton("Tutup", null)
-                        .show()
+                    showDividedListDialog(
+                        "Hasil AMO: $query",
+                        items.map { it.first },
+                        items.map { item -> { installXpiFromUrl(item.second) } }
+                    )
                 }
             } catch (e: Exception) {
                 runOnUiThread {
@@ -1679,11 +1763,11 @@ class MainActivity : Activity() {
                 toast("Ekstensi terpasang ✓")
             },
             { error ->
-                statusBar.text = "Gagal pasang ekstensi: ${error?.message}"
+                statusBar.text = "Gagal pasang ekstensi: ${errorText(error)}"
                 AlertDialog.Builder(this)
                     .setTitle("Gagal pasang ekstensi")
                     .setMessage(
-                        "${error?.message}\n\nSemua ekstensi diizinkan " +
+                        "${errorText(error)}\n\nSemua ekstensi diizinkan " +
                             "di browser ini (tanpa tanda tangan Mozilla). " +
                             "Kalau tetap gagal, ekstensinya memakai API " +
                             "Chrome-only yang tidak ada di Gecko."
@@ -1718,21 +1802,16 @@ class MainActivity : Activity() {
                             .show()
                         return@runOnUiThread
                     }
-                    val names = list.map {
-                        it.metaData?.name ?: it.id
-                    }.toTypedArray()
-                    AlertDialog.Builder(this)
-                        .setTitle("Ekstensi terpasang (${list.size})")
-                        .setItems(names) { _, which ->
-                            showExtensionActions(list[which])
-                        }
-                        .setNegativeButton("Tutup", null)
-                        .show()
+                    showDividedListDialog(
+                        "Ekstensi terpasang (${list.size})",
+                        list.map { it.metaData?.name ?: it.id },
+                        list.map { ext -> { showExtensionActions(ext) } }
+                    )
                 }
             },
             { error ->
                 runOnUiThread {
-                    toast("Gagal daftar ekstensi: ${error?.message}")
+                    toast("Gagal daftar ekstensi: ${errorText(error)}")
                 }
             }
         )
@@ -1740,10 +1819,11 @@ class MainActivity : Activity() {
 
     private fun showExtensionActions(ext: WebExtension) {
         val name = ext.metaData?.name ?: ext.id
-        AlertDialog.Builder(this)
-            .setTitle(name)
-            .setItems(arrayOf("Buka popup", "Hapus ekstensi")) { _, which ->
-                if (which == 0) {
+        showDividedListDialog(
+            name,
+            listOf("Buka popup", "Hapus ekstensi"),
+            listOf(
+                {
                     val action = extensionActions[ext.id]
                     if (action != null) {
                         action.click()
@@ -1751,7 +1831,8 @@ class MainActivity : Activity() {
                         statusBar.text =
                             "$name tidak punya tombol popup (browserAction)"
                     }
-                } else {
+                },
+                {
                     runtime.webExtensionController.uninstall(ext).accept(
                         {
                             extensionActions.remove(ext.id)
@@ -1760,14 +1841,13 @@ class MainActivity : Activity() {
                         },
                         { error ->
                             runOnUiThread {
-                                toast("Hapus gagal: ${error?.message}")
+                                toast("Hapus gagal: ${errorText(error)}")
                             }
                         }
                     )
                 }
-            }
-            .setNegativeButton("Tutup", null)
-            .show()
+            )
+        )
     }
 
     private fun showConvertCrxDialog() {
@@ -1804,7 +1884,10 @@ class MainActivity : Activity() {
                 outFile.writeBytes(result.xpiBytes)
                 runOnUiThread {
                     if (tryInstall) {
-                        tryInstallConverted(outFile, result.name, result.name)
+                        tryInstallConverted(
+                            outFile, result.name, result.name,
+                            result.blockers + result.warnings
+                        )
                     } else {
                         statusBar.text = "Konversi .crx selesai: ${outFile.name}"
                     }
@@ -1880,11 +1963,11 @@ class MainActivity : Activity() {
                             },
                             { error ->
                                 statusBar.text =
-                                    "Gagal pasang .xpi: ${error?.message}"
+                                    "Gagal pasang .xpi: ${errorText(error)}"
                                 AlertDialog.Builder(this@MainActivity)
                                     .setTitle("Gagal pasang .xpi")
                                     .setMessage(
-                                        "${error?.message}\n\nSemua ekstensi diizinkan " +
+                                        "${errorText(error)}\n\nSemua ekstensi diizinkan " +
                                             "di browser ini. Kalau tetap " +
                                             "gagal, paketnya rusak atau API " +
                                             "Chrome-only."
@@ -1917,7 +2000,10 @@ class MainActivity : Activity() {
                 val outFile = File(dir, "$safeName-converted.xpi")
                 outFile.writeBytes(result.xpiBytes)
                 runOnUiThread {
-                    tryInstallConverted(outFile, result.name, result.name)
+                    tryInstallConverted(
+                            outFile, result.name, result.name,
+                            result.blockers + result.warnings
+                        )
                 }
             } catch (e: Exception) {
                 runOnUiThread {

@@ -29,14 +29,26 @@ object CrxConverter {
         "system.storage", "enterprise.deviceAttributes", "fileSystemProvider",
         "gcm", "identity.email", "platformKeys", "ttsEngine", "vpnProvider",
         "wallpaper", "certificateProvider", "documentScan", "hid", "serial",
-        "usb", "socket", "bluetooth", "mdns", "networking.config"
+        "usb", "socket", "bluetooth", "mdns", "networking.config",
+        // Izin Chrome MV3 yang tidak dikenal Gecko: dibuang + dicatat
+        // sebagai penghambat, bukan dibiarkan menggagalkan instalasi
+        // dengan pesan error kosong (null) seperti Rabby Wallet.
+        "offscreen", "tabCapture", "pageCapture", "contentSettings",
+        "experimental", "fileBrowserHandler", "input", "loginState",
+        "processes", "system.display", "tts", "tabGroups", "readingList",
+        "search", "fontSettings", "accessibilityFeatures", "favicon",
+        "declarativeNetRequestFeedback", "webAuthenticationProxy"
     )
 
     private val CHROME_ONLY_MANIFEST_KEYS = listOf(
         "update_url", "key", "oauth2", "sandbox", "storage",
         "externally_connectable", "nacl_modules", "platforms",
         "requirements", "system_indicator", "tts_engine", "file_handlers",
-        "file_system_provider_capabilities", "bluetooth", "usb_printers"
+        "file_system_provider_capabilities", "bluetooth", "usb_printers",
+        "minimum_chrome_version", "cross_origin_embedder_policy",
+        "cross_origin_opener_policy", "differential_fingerprint",
+        "export", "import", "chrome_settings_overrides", "chrome_url_overrides",
+        "devtools_page", "omnibox", "input_components", "action_handlers"
     )
 
     fun convert(crxBytes: ByteArray): Result {
@@ -57,7 +69,38 @@ object CrxConverter {
         val warnings = mutableListOf<String>()
         val blockers = mutableListOf<String>()
 
+        // Nama Chrome sering placeholder __MSG_appName__ yang menunjuk
+        // _locales/<default_locale>/messages.json. Tanpa resolusi ini
+        // dialog menampilkan "__MSG_appName__" mentah (kasus Rabby)
+        // dan slug ID Gecko jadi "msg-appname".
+        fun resolveMsg(value: String): String {
+            val match = Regex("^__MSG_(.+)__$").matchEntire(value.trim())
+                ?: return value
+            val key = match.groupValues[1]
+            val locales = listOfNotNull(
+                manifest.optString("default_locale").ifEmpty { null },
+                "en", "en_US", "id"
+            ).distinct()
+            for (locale in locales) {
+                val bytes = entries["_locales/$locale/messages.json"]
+                    ?: continue
+                try {
+                    val messages = JSONObject(String(bytes, Charsets.UTF_8))
+                    val msg = messages.optJSONObject(key)
+                        ?.optString("message", "") ?: ""
+                    if (msg.isNotEmpty()) return msg
+                } catch (_: Exception) {
+                    // messages.json rusak: lanjut locale berikutnya
+                }
+            }
+            return value
+        }
+        for (field in listOf("name", "short_name", "description")) {
+            val raw = manifest.optString(field, "")
+            if (raw.isNotEmpty()) manifest.put(field, resolveMsg(raw))
+        }
         val name = manifest.optString("name", "extension")
+            .takeUnless { it.startsWith("__MSG_") } ?: "extension"
         val manifestVersion = manifest.optInt("manifest_version", 2)
         if (manifestVersion == 3) {
             warnings += "Manifest V3: Firefox mendukung MV3 dengan perbedaan " +
@@ -82,6 +125,29 @@ object CrxConverter {
         if (background != null && background.optBoolean("persistent", false)) {
             background.remove("persistent")
             warnings += "background.persistent dibuang (Firefox event page)."
+        }
+        if (background != null && background.has("type")) {
+            // Chrome MV3: "type":"module" untuk service worker.
+            // Firefox background.scripts tidak menerima kunci ini.
+            background.remove("type")
+            warnings += "background.type dibuang (tidak dikenal Firefox)."
+        }
+        // content_security_policy Chrome MV3 berbentuk objek
+        // {"extension_pages": "..."}; Firefox menerima string saja.
+        val csp = manifest.optJSONObject("content_security_policy")
+        if (csp != null) {
+            val pages = csp.optString("extension_pages", "")
+            if (pages.isNotEmpty()) {
+                manifest.put("content_security_policy", pages)
+                warnings += "content_security_policy objek diubah ke string."
+            } else {
+                manifest.remove("content_security_policy")
+                warnings += "content_security_policy kosong dibuang."
+            }
+        }
+        if (manifest.optString("incognito") == "split") {
+            manifest.put("incognito", "spanning")
+            warnings += "incognito split diubah ke spanning (Firefox)."
         }
 
         // chrome.sidePanel / action perbedaan kecil: action tetap didukung Firefox.
@@ -112,6 +178,21 @@ object CrxConverter {
                 }
             }
             manifest.put("permissions", kept)
+        }
+        val optionalPermissions = manifest.optJSONArray("optional_permissions")
+        if (optionalPermissions != null) {
+            val keptOptional = JSONArray()
+            for (i in 0 until optionalPermissions.length()) {
+                val permission = optionalPermissions.optString(i)
+                if (permission in CHROME_ONLY_PERMISSIONS ||
+                    permission == "sidePanel"
+                ) {
+                    warnings += "Izin opsional Chrome-only dibuang: $permission"
+                } else {
+                    keptOptional.put(permission)
+                }
+            }
+            manifest.put("optional_permissions", keptOptional)
         }
         val hostPermissions = manifest.optJSONArray("host_permissions")
         if (hostPermissions != null && manifestVersion == 3) {
