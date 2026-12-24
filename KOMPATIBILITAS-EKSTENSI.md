@@ -12,8 +12,18 @@ Gecko, bukan batasan template ini.
 
 ## Yang sudah ditangani template
 
-- **Loader .xpi**: tombol Ekstensi → pasang dari URL HTTPS atau file picker
-  (Storage Access Framework). Prompt izin instalasi digambar aplikasi
+- **Katalog AMO sekali ketuk**: ⋮ → Ekstensi → Cari & pasang dari katalog
+  Firefox (AMO) memakai API publik AMO v5; hasil pencarian menampilkan
+  nama + penerbit, ketuk langsung `install(file.url)` bertanda tangan.
+  Nama wallet tanpa versi Firefox resmi (OKX/Rabby/Bitget/Phantom/Trust/
+  Coinbase) diblokir dari pencarian agar klon palsu tidak terpasang.
+- **Chrome Web Store**: di halaman detail Web Store, ⋮ → Ekstensi →
+  "Pasang ekstensi ini" mengunduh .crx resmi dari layanan update Google,
+  mengonversinya, lalu mencoba memasang; penolakan tanda tangan dijelaskan
+  di dialog + tombol cari versi Firefox di AMO. Tautan .xpi/.crx di halaman
+  mana pun juga diintersepsi delegate navigasi.
+- **Loader .xpi**: pasang dari URL HTTPS atau file picker (Storage Access
+  Framework). Prompt izin instalasi digambar aplikasi
   (`PromptDelegate.onInstallPromptRequest`) — pengguna menyetujui/menolak
   izin persisnya, update/izin opsional ditolak secara bawaan.
 - **Popup browserAction**: UI ekstensi tidak digambar GeckoView.

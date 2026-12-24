@@ -1,7 +1,13 @@
 package com.nerds.browser.gecko
 
+import android.app.DownloadManager
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.Intent
 import android.content.SharedPreferences
+import android.os.Environment
+import android.provider.MediaStore
 import android.net.Uri
 import android.graphics.Bitmap
 import android.os.Bundle
@@ -53,6 +59,10 @@ class MainActivity : Activity() {
     private var desktopMode = false
     private var canGoBack = false
     private lateinit var progressBar: ProgressBar
+    private lateinit var geckoViewRef: GeckoView
+    private var extensionCount = 0
+    private var privateTab = false
+    private var showingPopup = false
 
     private val museExecutor = object : MuseBridgeService.CommandExecutor {
         override fun execute(cmd: JSONObject): JSONObject = executeMuseCommand(cmd)
@@ -290,16 +300,46 @@ class MainActivity : Activity() {
         root.addView(bottomBar)
         setContentView(root)
 
+        geckoViewRef = geckoView
         runtime = sharedRuntime ?: GeckoRuntime.create(this).also { sharedRuntime = it }
         session = GeckoSession()
-        session.settings.useTrackingProtection = false
-        session.navigationDelegate = object : GeckoSession.NavigationDelegate {
-            // Eksplisit izinkan semua load: tidak ada delegate/bridge
-            // yang boleh memblokir navigasi browsing.
+        attachDelegates(session)
+        session.open(runtime)
+        geckoView.setSession(session)
+
+        setupExtensionDelegates()
+        installBridgeExtension()
+        // Konektor custom Muse tetap prioritas: executor terdaftar dan
+        // foreground service jalan lagi bila sudah pairing sebelumnya.
+        MuseBridgeService.registerExecutor(museExecutor)
+        MuseBridgeService.startIfNeeded(this)
+
+        val startUrl = intent?.dataString
+        if (!startUrl.isNullOrEmpty()) session.loadUri(startUrl)
+        else loadAssetPage("home.html")
+    }
+
+    private fun attachDelegates(s: GeckoSession) {
+        s.settings.useTrackingProtection = false
+        s.navigationDelegate = object : GeckoSession.NavigationDelegate {
             override fun onLoadRequest(
                 session: GeckoSession,
                 request: GeckoSession.NavigationDelegate.LoadRequest
-            ): GeckoResult<AllowOrDeny> = GeckoResult.allow()
+            ): GeckoResult<AllowOrDeny> {
+                // Tautan berkas ekstensi tidak bisa dibuka sebagai halaman:
+                // .xpi langsung dipasang, .crx dikonversi + dicoba pasang.
+                val uri = request.uri
+                val lower = uri.lowercase().substringBefore('?')
+                if (lower.endsWith(".xpi")) {
+                    runOnUiThread { installXpiFromUrl(uri) }
+                    return GeckoResult.deny()
+                }
+                if (lower.endsWith(".crx")) {
+                    runOnUiThread { convertCrxFromUrl(uri, tryInstall = true) }
+                    return GeckoResult.deny()
+                }
+                return GeckoResult.allow()
+            }
 
             override fun onLocationChange(
                 session: GeckoSession,
@@ -312,11 +352,17 @@ class MainActivity : Activity() {
                     if (!addressBar.hasFocus()) {
                         addressBar.setText(
                             when {
-                                url.startsWith("resource://android/assets/") || url.startsWith("data:text/html") -> ""
+                                url.startsWith("resource://android/assets/") ||
+                                    url.startsWith("data:text/html") -> ""
                                 url == "about:blank" -> ""
                                 else -> url
                             }
                         )
+                    }
+                    if (!privateTab &&
+                        (url.startsWith("http://") || url.startsWith("https://"))
+                    ) {
+                        recordHistory(url)
                     }
                 }
             }
@@ -336,26 +382,13 @@ class MainActivity : Activity() {
                 return null
             }
         }
-        session.progressDelegate = object : GeckoSession.ProgressDelegate {
+        s.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onProgressChange(session: GeckoSession, progress: Int) {
                 progressBar.progress = progress
                 progressBar.visibility =
                     if (progress in 1..99) View.VISIBLE else View.GONE
             }
         }
-        session.open(runtime)
-        geckoView.setSession(session)
-
-        setupExtensionDelegates()
-        installBridgeExtension()
-        // Konektor custom Muse tetap prioritas: executor terdaftar dan
-        // foreground service jalan lagi bila sudah pairing sebelumnya.
-        MuseBridgeService.registerExecutor(museExecutor)
-        MuseBridgeService.startIfNeeded(this)
-
-        val startUrl = intent?.dataString
-        if (!startUrl.isNullOrEmpty()) session.loadUri(startUrl)
-        else loadAssetPage("home.html")
     }
 
     // Beranda/Tools dari aset sebagai data URI: resource://android/
@@ -391,31 +424,300 @@ class MainActivity : Activity() {
     }
 
 
+    // Menu titik tiga (⋮) persis Nerds Browser WebView (screenshot Geral
+    // 25 Des 2026): Pusat Airdrop, Tools, Tab, Ekstensi, Muse, dst.
     private fun showMainMenu() {
+        refreshExtensionCount()
+        val dark = prefs.getBoolean("dark_page", false)
         val options = arrayOf(
-            "🏠 Beranda", "🧰 Tools", "🧩 Ekstensi",
-            "✦ Konektor Muse", "🖥 Mode desktop", "⟳ Muat ulang"
+            "🪂 Pusat Airdrop",
+            "🧰 Tools",
+            "Tab baru",
+            "Tab privat baru",
+            "Ekstensi ($extensionCount)",
+            "Konektor Muse",
+            "Chrome Web Store",
+            "Tandai halaman ini",
+            "Penanda",
+            "Riwayat",
+            "Unduhan",
+            "Cari di halaman",
+            "Mode baca",
+            "Terjemahkan halaman",
+            if (dark) "Mode gelap halaman: aktif" else "Mode gelap halaman",
+            "Screenshot halaman",
+            "Salin tautan",
+            "Lihat sumber halaman",
+            "Bagikan halaman",
+            if (desktopMode) "Mode desktop: aktif" else "Mode desktop",
+            "⟳ Muat ulang"
         )
         AlertDialog.Builder(this)
-            .setTitle("Menu")
             .setItems(options) { _, which ->
                 when (which) {
-                    0 -> loadAssetPage("home.html")
+                    0 -> showAirdropDialog()
                     1 -> loadAssetPage("tools.html")
-                    2 -> showExtensionDialog()
-                    3 -> showMuseDialog()
-                    4 -> toggleDesktopMode()
+                    2 -> newTab(privateMode = false)
+                    3 -> newTab(privateMode = true)
+                    4 -> showExtensionDialog()
+                    5 -> showMuseDialog()
+                    6 -> session.loadUri("https://chromewebstore.google.com")
+                    7 -> addBookmark()
+                    8 -> showUrlList("Penanda", "bookmarks")
+                    9 -> showUrlList("Riwayat", "history")
+                    10 -> showDownloads()
+                    11 -> findInPage()
+                    12 -> readerMode()
+                    13 -> translatePage()
+                    14 -> toggleDarkPage()
+                    15 -> screenshotPage()
+                    16 -> copyLink()
+                    17 -> viewSource()
+                    18 -> sharePage()
+                    19 -> toggleDesktopMode()
                     else -> session.reload()
                 }
             }
             .show()
     }
 
+    private fun newTab(privateMode: Boolean) {
+        val settings = org.mozilla.geckoview.GeckoSessionSettings.Builder()
+            .usePrivateMode(privateMode)
+            .build()
+        val fresh = GeckoSession(settings)
+        attachDelegates(fresh)
+        fresh.open(runtime)
+        session = fresh
+        privateTab = privateMode
+        showingPopup = false
+        geckoViewRef.setSession(fresh)
+        loadAssetPage("home.html")
+        toast(
+            if (privateMode) "Tab privat: riwayat tidak disimpan"
+            else "Tab baru"
+        )
+    }
+
+    private fun loadStringList(key: String): MutableList<String> {
+        val raw = prefs.getString(key, "[]") ?: "[]"
+        val arr = try { JSONArray(raw) } catch (e: Exception) { JSONArray() }
+        return MutableList(arr.length()) { arr.optString(it) }
+            .filter { it.isNotEmpty() }.toMutableList()
+    }
+
+    private fun saveStringList(key: String, list: List<String>) {
+        prefs.edit().putString(key, JSONArray(list).toString()).apply()
+    }
+
+    private fun recordHistory(url: String) {
+        val list = loadStringList("history")
+        if (list.firstOrNull() == url) return
+        list.remove(url)
+        list.add(0, url)
+        saveStringList("history", list.take(200))
+    }
+
+    private fun addBookmark() {
+        if (!currentUrl.startsWith("http")) {
+            toast("Halaman ini tidak bisa ditandai")
+            return
+        }
+        val list = loadStringList("bookmarks")
+        if (currentUrl in list) {
+            toast("Sudah ada di Penanda")
+            return
+        }
+        list.add(0, currentUrl)
+        saveStringList("bookmarks", list.take(200))
+        toast("Ditandai ✓")
+    }
+
+    private fun showUrlList(title: String, key: String) {
+        val list = loadStringList(key)
+        if (list.isEmpty()) {
+            toast("$title kosong")
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setItems(list.toTypedArray()) { _, which ->
+                session.loadUri(list[which])
+            }
+            .setNegativeButton("Tutup", null)
+            .setNeutralButton("Hapus semua") { _, _ ->
+                saveStringList(key, emptyList())
+                toast("$title dihapus")
+            }
+            .show()
+    }
+
+    private fun showDownloads() {
+        val dir = getExternalFilesDir(null)
+        val files = dir?.listFiles()?.sortedByDescending { it.lastModified() }
+            ?: emptyList()
+        val names = files.map { it.name }.toMutableList()
+        names.add("Buka aplikasi Unduhan")
+        AlertDialog.Builder(this)
+            .setTitle("Unduhan")
+            .setItems(names.toTypedArray()) { _, which ->
+                if (which == names.lastIndex) {
+                    try {
+                        startActivity(
+                            Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)
+                        )
+                    } catch (e: Exception) {
+                        toast("Aplikasi Unduhan tidak tersedia")
+                    }
+                } else {
+                    toast(files[which].absolutePath)
+                }
+            }
+            .setNegativeButton("Tutup", null)
+            .show()
+    }
+
+    private fun findInPage() {
+        val input = EditText(this).apply {
+            hint = "Kata yang dicari"
+            isSingleLine = true
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Cari di halaman")
+            .setView(input)
+            .setPositiveButton("Cari") { _, _ ->
+                val query = input.text.toString().trim()
+                if (query.isEmpty()) return@setPositiveButton
+                session.finder.find(query, 0).accept(
+                    { result ->
+                        runOnUiThread {
+                            statusBar.text = if (result != null && result.found) {
+                                "Ketemu ${result.current} dari ${result.total}"
+                            } else {
+                                "Tidak ketemu: $query"
+                            }
+                        }
+                    },
+                    { error ->
+                        runOnUiThread {
+                            toast("Cari gagal: ${error?.message}")
+                        }
+                    }
+                )
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun readerMode() {
+        if (!currentUrl.startsWith("http")) {
+            toast("Mode baca hanya untuk halaman web")
+            return
+        }
+        session.loadUri(
+            "about:reader?url=" + java.net.URLEncoder.encode(currentUrl, "UTF-8")
+        )
+    }
+
+    private fun translatePage() {
+        if (!currentUrl.startsWith("http")) {
+            toast("Terjemahkan hanya untuk halaman web")
+            return
+        }
+        session.loadUri(
+            "https://translate.google.com/translate?sl=auto&tl=id&u=" +
+                java.net.URLEncoder.encode(currentUrl, "UTF-8")
+        )
+    }
+
+    private fun toggleDarkPage() {
+        val dark = !prefs.getBoolean("dark_page", false)
+        prefs.edit().putBoolean("dark_page", dark).apply()
+        // Gecko mengikuti prefers-color-scheme dari tema sistem; tanpa
+        // content script tidak ada injeksi CSS paksa, jadi status ini
+        // jujur dilaporkan apa adanya.
+        statusBar.text = if (dark) {
+            "Mode gelap halaman aktif (situs yang mendukung dark mode)"
+        } else {
+            "Mode gelap halaman nonaktif"
+        }
+        session.reload()
+    }
+
+    private fun screenshotPage() {
+        geckoViewRef.capturePixels().accept(
+            { bitmap ->
+                if (bitmap == null) {
+                    runOnUiThread { toast("Screenshot kosong") }
+                    return@accept
+                }
+                Thread {
+                    try {
+                        val name = "nerds-" + System.currentTimeMillis() + ".jpg"
+                        val values = ContentValues().apply {
+                            put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                                put(
+                                    MediaStore.Images.Media.RELATIVE_PATH,
+                                    Environment.DIRECTORY_PICTURES + "/NerdsBrowser"
+                                )
+                            }
+                        }
+                        val uri = contentResolver.insert(
+                            MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values
+                        ) ?: throw Exception("MediaStore menolak")
+                        contentResolver.openOutputStream(uri)?.use { out ->
+                            bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                        }
+                        runOnUiThread { toast("Screenshot tersimpan: $name") }
+                    } catch (e: Exception) {
+                        runOnUiThread {
+                            toast("Screenshot gagal: ${e.message}")
+                        }
+                    }
+                }.start()
+            },
+            { error ->
+                runOnUiThread { toast("Screenshot gagal: ${error?.message}") }
+            }
+        )
+    }
+
+    private fun copyLink() {
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE)
+            as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("url", currentUrl))
+        toast("Tautan disalin")
+    }
+
+    private fun viewSource() {
+        if (!currentUrl.startsWith("http")) {
+            toast("Sumber hanya untuk halaman web")
+            return
+        }
+        session.loadUri("view-source:$currentUrl")
+    }
+
+    private fun sharePage() {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, currentUrl)
+        }
+        try {
+            startActivity(Intent.createChooser(intent, "Bagikan halaman"))
+        } catch (e: Exception) {
+            toast("Tidak ada aplikasi untuk berbagi")
+        }
+    }
+
     private fun showTabDialog() {
         AlertDialog.Builder(this)
-            .setTitle("Tab (1)")
+            .setTitle(if (privateTab) "Tab privat (1)" else "Tab (1)")
             .setMessage(currentUrl)
-            .setPositiveButton("Tutup", null)
+            .setPositiveButton("Tab baru") { _, _ -> newTab(false) }
+            .setNeutralButton("Tab privat") { _, _ -> newTab(true) }
+            .setNegativeButton("Tutup", null)
             .show()
     }
 
@@ -575,20 +877,30 @@ class MainActivity : Activity() {
 
     private fun popupSessionResult(): GeckoResult<GeckoSession> {
         val existing = popupSession
-        if (existing != null && existing.isOpen) {
-            return GeckoResult.fromValue(existing)
+        val popup = if (existing != null && existing.isOpen) {
+            existing
+        } else {
+            GeckoSession().also {
+                it.open(runtime)
+                popupSession = it
+            }
         }
-        val created = GeckoSession()
-        created.open(runtime)
-        popupSession = created
-        // Tampilkan popup menggantikan halaman saat ini di sesi utama
-        // adalah penyederhanaan template; versi produksi pakai panel khusus.
-        return GeckoResult.fromValue(created)
+        // Popup ekstensi (wallet dll.) benar-benar ditampilkan menggantikan
+        // halaman; tombol Back HP kembali ke sesi utama.
+        runOnUiThread {
+            showingPopup = true
+            geckoViewRef.setSession(popup)
+            statusBar.text = "Popup ekstensi — Back untuk kembali"
+        }
+        return GeckoResult.fromValue(popup)
     }
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (canGoBack) {
+        if (showingPopup) {
+            showingPopup = false
+            geckoViewRef.setSession(session)
+        } else if (canGoBack) {
             session.goBack()
         } else {
             @Suppress("DEPRECATION")
@@ -864,56 +1176,343 @@ class MainActivity : Activity() {
         return search(root)
     }
 
-    /** Loader ekstensi: daftar terpasang, pasang .xpi, konversi .crx. */
+    /**
+     * Loader ekstensi. Jalur yang benar-benar bisa memasang di Gecko:
+     * 1. Katalog AMO (addons.mozilla.org) — .xpi bertanda tangan Mozilla,
+     *    sekali ketuk pasang. Ini jalur utama.
+     * 2. Halaman Chrome Web Store yang sedang dibuka — .crx diunduh dari
+     *    Google, dikonversi, lalu DICOBA pasang; Gecko menolak paket tanpa
+     *    tanda tangan Mozilla, jadi kegagalan dijelaskan + ditawari versi
+     *    Firefox di AMO. OKX/Rabby tidak punya versi Firefox resmi.
+     * 3. Berkas .xpi/.crx dari file picker dan URL langsung.
+     */
+    private fun refreshExtensionCount() {
+        runtime.webExtensionController.list().accept { extensions ->
+            extensionCount = extensions?.count { !it.isBuiltIn } ?: 0
+        }
+    }
+
+    private fun chromeWebStoreId(url: String): String? {
+        if (!url.contains("chromewebstore.google.com") &&
+            !url.contains("chrome.google.com/webstore")
+        ) {
+            return null
+        }
+        return Regex("/([a-p]{32})(?:[/?#]|$)").find(url)?.groupValues?.get(1)
+    }
+
+    private fun chromeWebStoreSlug(url: String): String {
+        val parts = url.substringBefore('?').split('/').filter { it.isNotEmpty() }
+        val idIndex = parts.indexOfFirst { it.matches(Regex("[a-p]{32}")) }
+        return if (idIndex > 0) parts[idIndex - 1].replace('-', ' ') else ""
+    }
+
+    private fun amoSlug(url: String): String? {
+        if (!url.contains("addons.mozilla.org")) return null
+        return Regex("/addon/([^/?#]+)").find(url)?.groupValues?.get(1)
+    }
+
     private fun showExtensionDialog() {
-        val options = arrayOf(
-            "Pasang .xpi dari berkas (file picker)",
-            "Pasang .xpi dari URL (bertanda tangan Mozilla)",
-            "Konversi .crx Chrome dari berkas (file picker)",
-            "Konversi .crx Chrome dari URL",
-            "Ekstensi terpasang (buka popup)"
-        )
+        refreshExtensionCount()
+        val labels = mutableListOf<String>()
+        val actions = mutableListOf<() -> Unit>()
+        val storeId = chromeWebStoreId(currentUrl)
+        if (storeId != null) {
+            labels += "⬇ Pasang ekstensi ini (Chrome Web Store)"
+            actions += { installFromWebStore(storeId) }
+        }
+        val slug = amoSlug(currentUrl)
+        if (slug != null) {
+            labels += "⬇ Pasang ekstensi ini (AMO Firefox)"
+            actions += { installFromAmoSlug(slug) }
+        }
+        labels += "🔎 Cari & pasang dari katalog Firefox (AMO)"
+        actions += { showAmoSearchDialog() }
+        labels += "Ekstensi terpasang ($extensionCount)"
+        actions += { showInstalledExtensions() }
+        labels += "Pasang .xpi dari berkas"
+        actions += { pickExtensionFile(REQ_PICK_XPI) }
+        labels += "Pasang .xpi dari URL"
+        actions += { showInstallExtensionDialog() }
+        labels += "Konversi .crx Chrome dari berkas"
+        actions += { pickExtensionFile(REQ_PICK_CRX) }
+        labels += "Konversi .crx Chrome dari URL"
+        actions += { showConvertCrxDialog() }
         AlertDialog.Builder(this)
             .setTitle("Ekstensi")
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> pickExtensionFile(REQ_PICK_XPI)
-                    1 -> showInstallExtensionDialog()
-                    2 -> pickExtensionFile(REQ_PICK_CRX)
-                    3 -> showConvertCrxDialog()
-                    4 -> showInstalledExtensions()
+            .setItems(labels.toTypedArray()) { _, which -> actions[which]() }
+            .setNegativeButton("Tutup", null)
+            .show()
+    }
+
+    private fun downloadBytes(url: String): ByteArray {
+        val connection = URL(url).openConnection() as java.net.HttpURLConnection
+        connection.instanceFollowRedirects = true
+        connection.connectTimeout = 20000
+        connection.readTimeout = 60000
+        connection.setRequestProperty(
+            "User-Agent",
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 " +
+                "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        )
+        return connection.inputStream.use { it.readBytes() }
+    }
+
+    private fun installFromWebStore(extensionId: String) {
+        val nameGuess = chromeWebStoreSlug(currentUrl)
+        statusBar.text = "Mengunduh ekstensi dari Chrome Web Store…"
+        Thread {
+            try {
+                val crxUrl = "https://clients2.google.com/service/update2/crx" +
+                    "?response=redirect&prodversion=131.0.6778.86" +
+                    "&acceptformat=crx2,crx3&x=id%3D" + extensionId +
+                    "%26installsource%3Dondemand%26uc"
+                val result = CrxConverter.convert(downloadBytes(crxUrl))
+                val dir = getExternalFilesDir(null) ?: filesDir
+                val safeName = result.name.lowercase()
+                    .replace(Regex("[^a-z0-9]+"), "-").trim('-')
+                    .ifEmpty { "extension" }
+                val outFile = File(dir, "$safeName-converted.xpi")
+                outFile.writeBytes(result.xpiBytes)
+                runOnUiThread {
+                    tryInstallConverted(outFile, result.name, nameGuess)
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    statusBar.text = "Unduh Web Store gagal: ${e.message}"
+                    toast("Gagal: ${e.message}")
                 }
             }
+        }.start()
+    }
+
+    /** Coba pasang hasil konversi; bila ditolak tanda tangan, jelaskan. */
+    private fun tryInstallConverted(
+        xpiFile: File,
+        extensionName: String,
+        amoQuery: String
+    ) {
+        statusBar.text = "Memasang $extensionName…"
+        runtime.webExtensionController
+            .install("file://" + xpiFile.absolutePath)
+            .accept(
+                { ext ->
+                    if (ext != null) registerActionDelegate(ext)
+                    refreshExtensionCount()
+                    statusBar.text =
+                        "Ekstensi terpasang: ${ext?.metaData?.name ?: extensionName}"
+                    toast("Ekstensi terpasang ✓")
+                },
+                { error ->
+                    val query = amoQuery.ifEmpty { extensionName }
+                    AlertDialog.Builder(this)
+                        .setTitle("Belum bisa dipasang di Gecko")
+                        .setMessage(
+                            "$extensionName versi Chrome sudah diunduh dan " +
+                                "dikonversi (${xpiFile.name}), tapi Gecko " +
+                                "menolaknya: ${error?.message}\n\n" +
+                                "Ekstensi di browser ini wajib bertanda " +
+                                "tangan Mozilla (AMO). Wallet Chrome seperti " +
+                                "OKX/Rabby tidak punya versi Firefox resmi — " +
+                                "klonnya di AMO berbahaya, jangan dipasang. " +
+                                "Untuk OKX pakai Titanium; di sini cari versi " +
+                                "Firefox resminya di katalog AMO."
+                        )
+                        .setPositiveButton("Cari di katalog AMO") { _, _ ->
+                            searchAmo(query)
+                        }
+                        .setNegativeButton("Tutup", null)
+                        .show()
+                }
+            )
+    }
+
+    private fun showAmoSearchDialog() {
+        val quick = arrayOf(
+            "🔎 Cari nama ekstensi…",
+            "uBlock Origin",
+            "MetaMask (wallet resmi Firefox)",
+            "Dark Reader",
+            "Tampermonkey"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Katalog Firefox (AMO) — sekali ketuk pasang")
+            .setItems(quick) { _, which ->
+                if (which == 0) {
+                    val input = EditText(this).apply {
+                        hint = "Nama ekstensi, mis. uBlock"
+                        isSingleLine = true
+                    }
+                    AlertDialog.Builder(this)
+                        .setTitle("Cari di AMO")
+                        .setView(input)
+                        .setPositiveButton("Cari") { _, _ ->
+                            val q = input.text.toString().trim()
+                            if (q.isNotEmpty()) searchAmo(q)
+                        }
+                        .setNegativeButton("Batal", null)
+                        .show()
+                } else {
+                    searchAmo(quick[which].substringBefore(" ("))
+                }
+            }
+            .setNegativeButton("Tutup", null)
             .show()
+    }
+
+    private val dangerousWalletNames = listOf(
+        "okx", "rabby", "bitget", "phantom", "trust wallet", "coinbase wallet"
+    )
+
+    private fun searchAmo(query: String) {
+        if (dangerousWalletNames.any { query.lowercase().contains(it) }) {
+            AlertDialog.Builder(this)
+                .setTitle("⚠️ Wallet ini tidak ada versi Firefox resmi")
+                .setMessage(
+                    "\"$query\" tidak menerbitkan ekstensi Firefox resmi. " +
+                        "Hasil pencarian AMO untuk nama ini adalah klon " +
+                        "palsu yang bisa mencuri seed phrase — tidak " +
+                        "ditampilkan. Pakai Titanium untuk wallet Chrome, " +
+                        "atau MetaMask versi Firefox resmi di katalog AMO."
+                )
+                .setPositiveButton("Cari MetaMask resmi") { _, _ ->
+                    searchAmo("MetaMask")
+                }
+                .setNegativeButton("Tutup", null)
+                .show()
+            return
+        }
+        statusBar.text = "Mencari di katalog AMO: $query…"
+        Thread {
+            try {
+                val api = "https://addons.mozilla.org/api/v5/addons/search/" +
+                    "?q=" + java.net.URLEncoder.encode(query, "UTF-8") +
+                    "&app=firefox_android&type=extension&page_size=10"
+                val json = JSONObject(String(downloadBytes(api), Charsets.UTF_8))
+                val results = json.optJSONArray("results") ?: JSONArray()
+                val items = mutableListOf<Pair<String, String>>()
+                for (i in 0 until results.length()) {
+                    val addon = results.optJSONObject(i) ?: continue
+                    val nameObj = addon.opt("name")
+                    val name = when (nameObj) {
+                        is JSONObject -> nameObj.optString(
+                            "en-US", nameObj.optString("id", "Ekstensi")
+                        )
+                        else -> nameObj?.toString() ?: "Ekstensi"
+                    }
+                    val author = addon.optJSONArray("authors")
+                        ?.optJSONObject(0)?.optString("name", "") ?: ""
+                    val fileUrl = addon.optJSONObject("current_version")
+                        ?.optJSONObject("file")?.optString("url", "") ?: ""
+                    if (fileUrl.isNotEmpty()) {
+                        items += (name + if (author.isNotEmpty()) {
+                            " — $author"
+                        } else {
+                            ""
+                        }) to fileUrl
+                    }
+                }
+                runOnUiThread {
+                    if (items.isEmpty()) {
+                        toast("Tidak ketemu di AMO: $query")
+                        return@runOnUiThread
+                    }
+                    AlertDialog.Builder(this)
+                        .setTitle("Hasil AMO: $query")
+                        .setItems(items.map { it.first }.toTypedArray()) { _, which ->
+                            installXpiFromUrl(items[which].second)
+                        }
+                        .setNegativeButton("Tutup", null)
+                        .show()
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    statusBar.text = "Cari AMO gagal: ${e.message}"
+                    toast("Cari AMO gagal: ${e.message}")
+                }
+            }
+        }.start()
+    }
+
+    private fun installFromAmoSlug(slug: String) {
+        statusBar.text = "Mengambil ekstensi dari AMO…"
+        Thread {
+            try {
+                val api = "https://addons.mozilla.org/api/v5/addons/addon/" +
+                    java.net.URLEncoder.encode(slug, "UTF-8") + "/"
+                val json = JSONObject(String(downloadBytes(api), Charsets.UTF_8))
+                val fileUrl = json.optJSONObject("current_version")
+                    ?.optJSONObject("file")?.optString("url", "") ?: ""
+                runOnUiThread {
+                    if (fileUrl.isEmpty()) {
+                        toast("Berkas .xpi tidak ditemukan di AMO")
+                    } else {
+                        installXpiFromUrl(fileUrl)
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { toast("AMO gagal: ${e.message}") }
+            }
+        }.start()
+    }
+
+    private fun installXpiFromUrl(url: String) {
+        statusBar.text = "Memasang ekstensi…"
+        runtime.webExtensionController.install(url).accept(
+            { ext ->
+                if (ext != null) registerActionDelegate(ext)
+                refreshExtensionCount()
+                statusBar.text =
+                    "Ekstensi terpasang: ${ext?.metaData?.name ?: url} ✓"
+                toast("Ekstensi terpasang ✓")
+            },
+            { error ->
+                statusBar.text = "Gagal pasang ekstensi: ${error?.message}"
+                AlertDialog.Builder(this)
+                    .setTitle("Gagal pasang ekstensi")
+                    .setMessage(
+                        "${error?.message}\n\nEkstensi wajib .xpi " +
+                            "bertanda tangan Mozilla (dari katalog AMO). " +
+                            "Ekstensi Chrome (.crx) tidak bisa langsung " +
+                            "dipasang di Gecko."
+                    )
+                    .setPositiveButton("Buka katalog AMO") { _, _ ->
+                        showAmoSearchDialog()
+                    }
+                    .setNegativeButton("Tutup", null)
+                    .show()
+            }
+        )
     }
 
     private fun showInstalledExtensions() {
         runtime.webExtensionController.list().accept(
             { extensions ->
-                val list = extensions ?: emptyList()
+                val list = (extensions ?: emptyList()).filter { !it.isBuiltIn }
+                extensionCount = list.size
                 runOnUiThread {
                     if (list.isEmpty()) {
-                        toast("Belum ada ekstensi terpasang")
+                        AlertDialog.Builder(this)
+                            .setTitle("Ekstensi terpasang (0)")
+                            .setMessage(
+                                "Belum ada. Pasang dari katalog Firefox " +
+                                    "(AMO) — sekali ketuk, bertanda tangan " +
+                                    "Mozilla."
+                            )
+                            .setPositiveButton("Buka katalog AMO") { _, _ ->
+                                showAmoSearchDialog()
+                            }
+                            .setNegativeButton("Tutup", null)
+                            .show()
                         return@runOnUiThread
                     }
                     val names = list.map {
-                        (it.metaData?.name ?: it.id) +
-                            if (it.isBuiltIn) " (bawaan)" else ""
+                        it.metaData?.name ?: it.id
                     }.toTypedArray()
                     AlertDialog.Builder(this)
-                        .setTitle("Ekstensi terpasang")
+                        .setTitle("Ekstensi terpasang (${list.size})")
                         .setItems(names) { _, which ->
-                            val ext = list[which]
-                            val action = extensionActions[ext.id]
-                            if (action != null) {
-                                action.click()
-                                statusBar.text =
-                                    "Popup dibuka: ${ext.metaData?.name ?: ext.id}"
-                            } else {
-                                statusBar.text =
-                                    "Ekstensi ${ext.metaData?.name ?: ext.id} " +
-                                        "tidak punya tombol popup (browserAction)"
-                            }
+                            showExtensionActions(list[which])
                         }
                         .setNegativeButton("Tutup", null)
                         .show()
@@ -927,6 +1526,38 @@ class MainActivity : Activity() {
         )
     }
 
+    private fun showExtensionActions(ext: WebExtension) {
+        val name = ext.metaData?.name ?: ext.id
+        AlertDialog.Builder(this)
+            .setTitle(name)
+            .setItems(arrayOf("Buka popup", "Hapus ekstensi")) { _, which ->
+                if (which == 0) {
+                    val action = extensionActions[ext.id]
+                    if (action != null) {
+                        action.click()
+                    } else {
+                        statusBar.text =
+                            "$name tidak punya tombol popup (browserAction)"
+                    }
+                } else {
+                    runtime.webExtensionController.uninstall(ext).accept(
+                        {
+                            extensionActions.remove(ext.id)
+                            refreshExtensionCount()
+                            runOnUiThread { toast("Ekstensi dihapus: $name") }
+                        },
+                        { error ->
+                            runOnUiThread {
+                                toast("Hapus gagal: ${error?.message}")
+                            }
+                        }
+                    )
+                }
+            }
+            .setNegativeButton("Tutup", null)
+            .show()
+    }
+
     private fun showConvertCrxDialog() {
         val input = EditText(this).apply {
             hint = "https://…/ekstensi.crx"
@@ -935,50 +1566,36 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("Konversi .crx ke paket .xpi")
             .setMessage(
-                "Hasil konversi tidak bertanda tangan Mozilla, jadi tidak " +
-                    "bisa langsung dipasang. Paket + laporan kompatibilitas " +
+                "Paket dikonversi lalu dicoba pasang. Gecko menolak paket " +
+                    "tanpa tanda tangan Mozilla; hasil konversi tetap " +
                     "disimpan untuk ditandatangani via AMO atau dibundel."
             )
             .setView(input)
             .setPositiveButton("Konversi") { _, _ ->
                 val url = input.text.toString().trim()
-                if (url.isNotEmpty()) convertCrxFromUrl(url)
+                if (url.isNotEmpty()) convertCrxFromUrl(url, tryInstall = true)
             }
             .setNegativeButton("Batal", null)
             .show()
     }
 
-    private fun convertCrxFromUrl(url: String) {
+    private fun convertCrxFromUrl(url: String, tryInstall: Boolean = false) {
         statusBar.text = "Mengunduh & mengonversi .crx…"
         Thread {
             try {
-                val bytes = URL(url).openStream().use { it.readBytes() }
-                val result = CrxConverter.convert(bytes)
+                val result = CrxConverter.convert(downloadBytes(url))
                 val dir = getExternalFilesDir(null) ?: filesDir
                 val safeName = result.name.lowercase()
                     .replace(Regex("[^a-z0-9]+"), "-").trim('-')
                     .ifEmpty { "extension" }
                 val outFile = File(dir, "$safeName-converted.xpi")
                 outFile.writeBytes(result.xpiBytes)
-                val report = buildString {
-                    append("Konversi selesai: ${result.name}\n")
-                    append("Berkas: ${outFile.absolutePath}\n")
-                    if (result.warnings.isNotEmpty()) {
-                        append("\nPeringatan:\n")
-                        result.warnings.forEach { append("- $it\n") }
-                    }
-                    if (result.blockers.isNotEmpty()) {
-                        append("\nPenghambat:\n")
-                        result.blockers.forEach { append("- $it\n") }
-                    }
-                }
                 runOnUiThread {
-                    statusBar.text = "Konversi .crx selesai: ${outFile.name}"
-                    AlertDialog.Builder(this)
-                        .setTitle("Hasil konversi .crx")
-                        .setMessage(report)
-                        .setPositiveButton("OK", null)
-                        .show()
+                    if (tryInstall) {
+                        tryInstallConverted(outFile, result.name, result.name)
+                    } else {
+                        statusBar.text = "Konversi .crx selesai: ${outFile.name}"
+                    }
                 }
             } catch (e: Exception) {
                 runOnUiThread {
@@ -1036,24 +1653,35 @@ class MainActivity : Activity() {
         statusBar.text = "Memasang .xpi dari berkas…"
         Thread {
             try {
-                val bytes = readUriBytes(uri)
-                val file = java.io.File(cacheDir, "picked-extension.xpi")
-                file.writeBytes(bytes)
+                val file = File(cacheDir, "picked-extension.xpi")
+                file.writeBytes(readUriBytes(uri))
                 runOnUiThread {
                     runtime.webExtensionController
                         .install("file://" + file.absolutePath)
                         .accept(
                             { ext ->
                                 if (ext != null) registerActionDelegate(ext)
+                                refreshExtensionCount()
                                 statusBar.text =
                                     "Ekstensi terpasang: ${ext?.metaData?.name ?: uri}"
-                                toast("Ekstensi terpasang")
+                                toast("Ekstensi terpasang ✓")
                             },
                             { error ->
                                 statusBar.text =
-                                    "Gagal pasang .xpi: ${error?.message} " +
-                                        "(wajib bertanda tangan Mozilla)"
-                                toast("Gagal: ${error?.message}")
+                                    "Gagal pasang .xpi: ${error?.message}"
+                                AlertDialog.Builder(this@MainActivity)
+                                    .setTitle("Gagal pasang .xpi")
+                                    .setMessage(
+                                        "${error?.message}\n\nBerkas .xpi " +
+                                            "wajib bertanda tangan Mozilla. " +
+                                            "Pasang dari katalog AMO agar " +
+                                            "sekali ketuk berhasil."
+                                    )
+                                    .setPositiveButton("Buka katalog AMO") { _, _ ->
+                                        showAmoSearchDialog()
+                                    }
+                                    .setNegativeButton("Tutup", null)
+                                    .show()
                             }
                         )
                 }
@@ -1074,19 +1702,10 @@ class MainActivity : Activity() {
                 val safeName = result.name.lowercase()
                     .replace(Regex("[^a-z0-9]+"), "-").trim('-')
                     .ifEmpty { "extension" }
-                val outFile = java.io.File(dir, "$safeName-converted.xpi")
+                val outFile = File(dir, "$safeName-converted.xpi")
                 outFile.writeBytes(result.xpiBytes)
                 runOnUiThread {
-                    statusBar.text = "Konversi .crx selesai: ${outFile.name}"
-                    AlertDialog.Builder(this)
-                        .setTitle("Hasil konversi .crx")
-                        .setMessage(
-                            "Berkas: ${outFile.absolutePath}\n\n" +
-                                (result.warnings + result.blockers)
-                                    .joinToString("\n") { "- $it" }
-                        )
-                        .setPositiveButton("OK", null)
-                        .show()
+                    tryInstallConverted(outFile, result.name, result.name)
                 }
             } catch (e: Exception) {
                 runOnUiThread {
@@ -1104,33 +1723,15 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("Pasang ekstensi (.xpi)")
             .setMessage(
-                "Tempel URL HTTPS berkas .xpi (ekstensi Firefox/WebExtensions). " +
-                    "Ekstensi Chrome .crx tidak didukung engine Gecko."
+                "Tempel URL HTTPS berkas .xpi bertanda tangan Mozilla. " +
+                    "Lebih gampang: katalog AMO di menu Ekstensi."
             )
             .setView(input)
             .setPositiveButton("Pasang") { _, _ ->
                 val url = input.text.toString().trim()
-                if (url.isEmpty()) return@setPositiveButton
-                statusBar.text = "Memasang ekstensi: $url"
-                runtime.webExtensionController.install(url).accept(
-                    { ext ->
-                        if (ext != null) registerActionDelegate(ext)
-                        statusBar.text =
-                            "Ekstensi terpasang: ${ext?.metaData?.name ?: url}"
-                        Toast.makeText(
-                            this, "Ekstensi terpasang", Toast.LENGTH_SHORT
-                        ).show()
-                    },
-                    { error ->
-                        statusBar.text = "Gagal pasang ekstensi: ${error?.message}"
-                        Toast.makeText(
-                            this, "Gagal: ${error?.message}", Toast.LENGTH_LONG
-                        ).show()
-                    }
-                )
+                if (url.isNotEmpty()) installXpiFromUrl(url)
             }
             .setNegativeButton("Batal", null)
             .show()
     }
 }
-

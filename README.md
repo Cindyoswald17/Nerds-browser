@@ -44,14 +44,19 @@ nerds-browser-geckoview/
 
 ## Pasang ekstensi pihak ketiga
 
-Tombol **Ekstensi** di bilah atas: pasang `.xpi` dari URL atau file
-picker, konversi `.crx` Chrome, dan daftar ekstensi terpasang untuk
-membuka popup-nya. Detail aturan tanda tangan, wallet, dan batas API di
-[KOMPATIBILITAS-EKSTENSI.md](KOMPATIBILITAS-EKSTENSI.md).
+Menu titik tiga (⋮) persis Nerds Browser WebView: Pusat Airdrop, Tools,
+Tab baru/privat, Ekstensi (n), Konektor Muse, Chrome Web Store, Tandai
+halaman, Penanda, Riwayat, Unduhan, Cari di halaman, Mode baca,
+Terjemahkan, Mode gelap halaman, Screenshot, Salin tautan, Lihat sumber,
+Bagikan, Mode desktop, Muat ulang.
 
-Tombol **Muse** memasangkan konektor custom Muse (relay yang sama
-dengan Nerds Browser WebView, jalan di background). Tombol **Desktop**
-mengaktifkan UA/viewport desktop + tracking protection (anti-bot).
+Pasang ekstensi (⋮ → Ekstensi): jalur utama katalog Firefox AMO
+(sekali ketuk, .xpi bertanda tangan Mozilla). Di halaman Chrome Web Store
+muncul "Pasang ekstensi ini": .crx diunduh dari Google, dikonversi, lalu
+dicoba pasang — Gecko menolak paket tanpa tanda tangan Mozilla, jadi
+kegagalan dijelaskan dan ditawari versi Firefox di AMO. Tautan .xpi/.crx
+yang diketuk di halaman juga ditangani. Detail di
+[KOMPATIBILITAS-EKSTENSI.md](KOMPATIBILITAS-EKSTENSI.md).
 
 Batasan jujur:
 

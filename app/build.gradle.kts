@@ -20,8 +20,8 @@ android {
         applicationId = "com.nerds.browser.gecko"
         minSdk = 26
         targetSdk = 34 // 35 memaksa edge-to-edge, bilah bawah bentrok nav bar HP
-        versionCode = 5
-        versionName = "0.5.0-gecko"
+        versionCode = 6
+        versionName = "0.6.0-gecko"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
