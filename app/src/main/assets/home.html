@@ -1,20 +1,44 @@
 <!doctype html><html lang="id"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Geral Browser</title>
-<style>*{box-sizing:border-box}body{margin:0;font-family:sans-serif;color:#f4f6ff;padding:26px 18px 34px;background:radial-gradient(600px 320px at 85% -5%,#3b2a7a 0,transparent 60%),radial-gradient(520px 300px at -10% 22%,#0e4a5a 0,transparent 55%),linear-gradient(165deg,#0b0f1a,#101830)}
-.badge{display:inline-block;background:rgba(124,92,255,.18);border:1px solid #4a3a9e;color:#c9bcff;border-radius:999px;padding:5px 12px;font-size:12px}
-h1{font-size:36px;margin:14px 0 4px}.grad{background:linear-gradient(90deg,#a78bfa,#2dd4bf);-webkit-background-clip:text;background-clip:text;color:transparent}
-.sub{color:#a7b0c6;line-height:1.5}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:20px}
-a.tile{background:rgba(21,27,46,.88);border:1px solid #2c3860;border-radius:18px;padding:16px 4px;text-align:center;color:#f4f6ff;text-decoration:none;font-size:12.5px}
-.ico{font-size:24px;display:block;margin-bottom:6px}.card{background:rgba(21,27,46,.88);border:1px solid #2c3860;border-radius:18px;padding:15px 16px;margin:18px 0;color:#a7b0c6;line-height:1.55}</style></head>
-<body><span class="badge">🦉 v0.17 Gecko · Mode laptop · Ekstensi .xpi · Konektor Muse</span>
-<h1>Geral <span class="grad">Browser</span></h1>
-<p class="sub">Ketik alamat di bilah atas, lalu Enter. Ekstensi Firefox (.xpi) lewat ⋮ → Ekstensi.</p>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:sans-serif;color:#f4f6ff;padding:22px 18px 34px;min-height:100vh;background:radial-gradient(600px 340px at 92% -4%,#4b2f96 0,transparent 62%),radial-gradient(520px 320px at -12% 20%,#0e5a6a 0,transparent 55%),linear-gradient(165deg,#0b0f1a,#101830)}
+.badge{display:block;text-align:center;background:rgba(124,92,255,.28);border:1px solid #6d54d6;color:#d9d0ff;border-radius:999px;padding:9px 10px;font-size:13px}
+.head{display:flex;align-items:flex-start;gap:10px;margin-top:22px}
+h1{font-size:38px;line-height:1.08;margin:2px 0 8px;flex:1}
+.grad{color:#a78bfa}
+.owl{width:92px;height:92px;flex:0 0 92px;background:#151b2e;border:1px solid #2c3860;border-radius:22px;display:flex;align-items:center;justify-content:center}
+.sub{color:#a7b0c6;line-height:1.5;font-size:16px;margin:0 0 18px}
+form{margin:0 0 18px}.search{width:100%;padding:16px 18px;border-radius:999px;border:1px solid #2c3860;background:rgba(21,27,46,.88);color:#f4f6ff;font-size:15px;outline:none}
+.search::placeholder{color:#8f99b3}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+a.tile{background:rgba(21,27,46,.88);border:1px solid #2c3860;border-radius:18px;padding:16px 2px 14px;text-align:center;color:#f4f6ff;text-decoration:none;font-size:13px}
+.ico{width:44px;height:44px;border-radius:50%;margin:0 auto 9px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:17px;color:#10131c}
+.g{background:#5b8cff}.yt{background:#ff1f3d;color:#fff}.gh{background:#f4f6ff}.w{background:#cfd6e4}
+.card{background:rgba(21,27,46,.88);border:1px solid #2c3860;border-radius:20px;padding:18px;margin-top:18px}
+.card h2{margin:0 0 8px;font-size:22px}.card p{margin:0;color:#a7b0c6;line-height:1.55}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.chip{background:rgba(45,212,191,.16);color:#5eead4;border-radius:999px;padding:7px 12px;font-size:12.5px}
+</style></head>
+<body>
+<span class="badge">v0.18 - Mode laptop - Ekstensi - Konektor Muse</span>
+<div class="head"><h1>Geral <span class="grad">Browser</span></h1>
+<div class="owl"><svg width="76" height="76" viewBox="0 0 100 100"><polygon points="18,34 8,10 38,24" fill="#f4f6ff"/><polygon points="82,34 92,10 62,24" fill="#f4f6ff"/><ellipse cx="50" cy="52" rx="34" ry="32" fill="#f4f6ff"/><circle cx="37" cy="50" r="12" fill="none" stroke="#151b2e" stroke-width="4"/><circle cx="63" cy="50" r="12" fill="none" stroke="#151b2e" stroke-width="4"/><circle cx="37" cy="50" r="4" fill="#151b2e"/><circle cx="63" cy="50" r="4" fill="#151b2e"/><polygon points="44,62 56,62 50,71" fill="#f5a623"/><path d="M30 82 Q50 92 70 82" fill="none" stroke="#2dd4bf" stroke-width="4" stroke-linecap="round"/></svg></div></div>
+<p class="sub">Browser buat garap airdrop &amp; quest: ekstensi, wallet burner, faucet, dan checklist tugas di satu tempat.</p>
+<form onsubmit="go(event)"><input id="q" class="search" type="text" placeholder="Cari di Google atau ketik alamat situs"></form>
 <div class="grid">
-<a class="tile" href="https://www.google.com"><span class="ico">🔎</span>Google</a>
-<a class="tile" href="https://www.youtube.com"><span class="ico">▶️</span>YouTube</a>
-<a class="tile" href="https://github.com"><span class="ico">🐙</span>GitHub</a>
-<a class="tile" href="https://id.wikipedia.org"><span class="ico">🌐</span>Wikipedia</a>
+<a class="tile" href="https://www.google.com"><span class="ico g">G</span>Google</a>
+<a class="tile" href="https://www.youtube.com"><span class="ico yt">&gt;</span>YouTube</a>
+<a class="tile" href="https://github.com"><span class="ico gh">GH</span>GitHub</a>
+<a class="tile" href="https://id.wikipedia.org"><span class="ico w">W</span>Wikipedia</a>
 </div>
-<div class="card"><b style="color:#f4f6ff">🪂 Garap Airdrop</b><br>Ketuk Airdrop di bilah bawah untuk shortcut quest. Wallet burner saja, jangan wallet utama.</div>
+<div class="card"><h2>Garap Airdrop</h2>
+<p>Ketuk Airdrop di bilah bawah: wallet burner, faucet testnet, cek tx, dan checklist quest.</p>
+<div class="chips"><span class="chip">Wallet burner</span><span class="chip">Faucet</span><span class="chip">Cek tx</span><span class="chip">Quest harian</span></div></div>
+<script>
+function go(e){e.preventDefault();var v=document.getElementById('q').value.trim();if(!v)return;
+if(/^https?:\/\//i.test(v))location.href=v;
+else if(v.indexOf('.')>0&&v.indexOf(' ')<0)location.href='https://'+v;
+else location.href='https://www.google.com/search?q='+encodeURIComponent(v);}
+</script>
 </body></html>
