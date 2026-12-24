@@ -19,8 +19,8 @@ jobs:
 
       - name: Install NDK dan CMake
         run: |
-          yes | sdkmanager "ndk;26.3.11579264" "cmake;3.22.1" "platforms;android-35" "build-tools;35.0.0"
-
+              yes  "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;26.3.11579264" "cmake;3.22.1" "platforms;android-35" "build-tools;35.0.0"
+      
       # gradle-wrapper.jar (biner) tidak ikut snapshot push teks,
       # jadi CI memakai Gradle 8.7 resmi langsung, bukan ./gradlew.
       - name: Setup Gradle 8.7
