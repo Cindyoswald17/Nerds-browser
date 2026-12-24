@@ -292,8 +292,15 @@ class MainActivity : Activity() {
 
         runtime = sharedRuntime ?: GeckoRuntime.create(this).also { sharedRuntime = it }
         session = GeckoSession()
-        session.settings.useTrackingProtection = true
+        session.settings.useTrackingProtection = false
         session.navigationDelegate = object : GeckoSession.NavigationDelegate {
+            // Eksplisit izinkan semua load: tidak ada delegate/bridge
+            // yang boleh memblokir navigasi browsing.
+            override fun onLoadRequest(
+                session: GeckoSession,
+                request: GeckoSession.NavigationDelegate.LoadRequest
+            ): GeckoResult<AllowOrDeny> = GeckoResult.allow()
+
             override fun onLocationChange(
                 session: GeckoSession,
                 url: String?,
