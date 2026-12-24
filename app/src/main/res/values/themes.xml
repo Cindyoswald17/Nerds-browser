@@ -1,11 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Aesthetic gelap indigo/teal selaras toolbar Nerds Browser Gecko -->
+    <!-- Tema Geral Browser: indigo gelap, aksen ungu, teal -->
     <style name="Theme.NerdsGecko" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">#0B0F1A</item>
         <item name="android:statusBarColor">#0B0F1A</item>
         <item name="android:navigationBarColor">#0B0F1A</item>
+        <item name="android:colorPrimary">#151B2E</item>
+        <item name="android:colorPrimaryDark">#0B0F1A</item>
         <item name="android:colorAccent">#7C5CFF</item>
-        <item name="android:textColorPrimary">#E8ECF8</item>
+        <item name="android:textColorPrimary">#F4F6FF</item>
+        <item name="android:textColorSecondary">#A7B0C6</item>
+        <item name="android:alertDialogTheme">@style/Theme.Geral.Dialog</item>
+        <item name="android:popupMenuStyle">@style/Theme.Geral.PopupMenu</item>
+    </style>
+
+    <style name="Theme.Geral.Dialog" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">#151B2E</item>
+        <item name="android:colorAccent">#7C5CFF</item>
+        <item name="android:textColorPrimary">#F4F6FF</item>
+        <item name="android:textColorSecondary">#A7B0C6</item>
+    </style>
+
+    <style name="Theme.Geral.PopupMenu" parent="android:Widget.Material.PopupMenu">
+        <item name="android:popupBackground">#151B2E</item>
+        <item name="android:textColorPrimary">#F4F6FF</item>
     </style>
 </resources>

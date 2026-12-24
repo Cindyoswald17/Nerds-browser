@@ -568,8 +568,20 @@ class MainActivity : Activity() {
         // PopupMenu menempel di tombol ⋮ kanan atas / Menu kanan bawah,
         // rata kanan, tidak menutup tengah layar seperti AlertDialog.
         val popup = PopupMenu(this, anchor, Gravity.END)
+        // Pembatas antar kelompok ala menu Chrome: grup berbeda
+        // digambar garis pemisah oleh Android (API 28+).
+        val groups = intArrayOf(
+            0, 0,          // Airdrop, Tools
+            1, 1, 1, 1, 1, // Tab, Ekstensi, Muse, Web Store
+            2, 2, 2, 2,    // Tandai, Penanda, Riwayat, Unduhan
+            3, 3, 3, 3, 3, 3, 3, 3, // Cari..Bagikan
+            4, 4           // Desktop, Muat ulang
+        )
         options.forEachIndexed { index, title ->
-            popup.menu.add(0, index, index, title)
+            popup.menu.add(groups[index], index, index, title)
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            popup.menu.setGroupDividerEnabled(true)
         }
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
@@ -695,17 +707,14 @@ class MainActivity : Activity() {
             toast("$title kosong")
             return
         }
-        AlertDialog.Builder(this)
-            .setTitle(title)
-            .setItems(list.toTypedArray()) { _, which ->
-                session.loadUri(list[which])
-            }
-            .setNegativeButton("Tutup", null)
-            .setNeutralButton("Hapus semua") { _, _ ->
+        showDividedListDialog(
+            title,
+            list + "🗑 Hapus semua",
+            list.map { url -> { session.loadUri(url) } } + listOf({
                 saveStringList(key, emptyList())
                 toast("$title dihapus")
-            }
-            .show()
+            })
+        )
     }
 
     private fun showDownloads() {
@@ -714,9 +723,10 @@ class MainActivity : Activity() {
             ?: emptyList()
         val names = files.map { it.name }.toMutableList()
         names.add("Buka aplikasi Unduhan")
-        AlertDialog.Builder(this)
-            .setTitle("Unduhan")
-            .setItems(names.toTypedArray()) { _, which ->
+        showDividedListDialog(
+            "Unduhan",
+            names,
+            names.indices.map { which -> {
                 if (which == names.lastIndex) {
                     try {
                         startActivity(
@@ -728,9 +738,8 @@ class MainActivity : Activity() {
                 } else {
                     toast(files[which].absolutePath)
                 }
-            }
-            .setNegativeButton("Tutup", null)
-            .show()
+            } }
+        )
     }
 
     private fun findInPage() {
@@ -887,14 +896,15 @@ class MainActivity : Activity() {
 
     private fun showTabDialog() {
         val labels = tabs.mapIndexed { i, tab -> cleanTabLabel(tab, i) }
-            .toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("Tab (${tabs.size})")
-            .setItems(labels) { _, which -> switchTab(which) }
-            .setPositiveButton("Tab baru") { _, _ -> newTab(false) }
-            .setNeutralButton("Tab privat") { _, _ -> newTab(true) }
-            .setNegativeButton("Tutup tab ini") { _, _ -> closeActiveTab() }
-            .show()
+        showDividedListDialog(
+            "Tab (${tabs.size})",
+            labels + listOf("＋ Tab baru", "🕶 Tab privat baru", "✕ Tutup tab ini"),
+            labels.indices.map { which -> { switchTab(which) } } + listOf(
+                { newTab(false) },
+                { newTab(true) },
+                { closeActiveTab() }
+            )
+        )
     }
 
     private fun showAirdropDialog() {
@@ -904,11 +914,11 @@ class MainActivity : Activity() {
             "https://app.questn.com", "https://superteam.fun/earn",
             "https://taskon.xyz"
         )
-        AlertDialog.Builder(this)
-            .setTitle("🪂 Pusat Airdrop — wallet burner saja")
-            .setItems(names) { _, which -> session.loadUri(urls[which]) }
-            .setNegativeButton("Tutup", null)
-            .show()
+        showDividedListDialog(
+            "🪂 Pusat Airdrop — wallet burner saja",
+            names.toList(),
+            urls.map { url -> { session.loadUri(url) } }
+        )
     }
 
     private fun installBridgeExtension() {
@@ -1412,9 +1422,16 @@ class MainActivity : Activity() {
             }
             list.addView(TextView(this).apply {
                 text = label
-                textSize = 16f
-                setTextColor(Color.parseColor("#F4F6FF"))
-                setPadding(dp(20), dp(15), dp(20), dp(15))
+                textSize = 15.5f
+                minHeight = dp(52)
+                gravity = Gravity.CENTER_VERTICAL
+                // Baris pasang ekstensi menonjol teal ala tombol Chrome.
+                setTextColor(
+                    Color.parseColor(
+                        if (label.startsWith("⬇")) "#2DD4BF" else "#F4F6FF"
+                    )
+                )
+                setPadding(dp(20), dp(14), dp(20), dp(14))
                 isClickable = true
                 isFocusable = true
                 val ripple = android.util.TypedValue()
@@ -1430,10 +1447,20 @@ class MainActivity : Activity() {
         }
         dialog = AlertDialog.Builder(this)
             .setTitle(title)
-            .setView(ScrollView(this).apply { addView(list) })
+            .setView(ScrollView(this).apply {
+                setBackgroundColor(Color.parseColor("#151B2E"))
+                addView(list)
+            })
             .setNegativeButton("Tutup", null)
             .create()
         dialog.show()
+        // Sudut membulat + garis tepi tema Geral Browser.
+        dialog.window?.setBackgroundDrawable(GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(20).toFloat()
+            setColor(Color.parseColor("#151B2E"))
+            setStroke(dp(1), Color.parseColor("#3A4566"))
+        })
     }
 
     /** Pesan error Gecko sering null; tampilkan kelas + penyebabnya. */

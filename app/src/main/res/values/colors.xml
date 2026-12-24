@@ -1,4 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Palet tema Geral Browser: indigo gelap + ungu + teal -->
     <color name="ic_launcher_background">#0B0F1A</color>
+    <color name="geral_bg">#0B0F1A</color>
+    <color name="geral_surface">#151B2E</color>
+    <color name="geral_surface2">#212B47</color>
+    <color name="geral_accent">#7C5CFF</color>
+    <color name="geral_teal">#2DD4BF</color>
+    <color name="geral_text">#F4F6FF</color>
+    <color name="geral_muted">#A7B0C6</color>
+    <color name="geral_divider">#3A4566</color>
 </resources>
