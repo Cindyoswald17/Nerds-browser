@@ -8,6 +8,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -44,3 +46,12 @@ jobs:
         with:
           name: nerds-browser-gecko-arm64-debug
           path: app/build/outputs/apk/debug/*.apk
+
+      # Publish APK langsung ke GitHub Release (tanpa zip artifact):
+      # artifact Actions selalu .zip dan HP Geral gagal mengekstraknya.
+      - name: Publish APK langsung ke Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk geral-browser-v0.17.apk
+          gh release create geral-browser-v0.17 geral-browser-v0.17.apk --title "Geral Browser v0.17" --notes "APK Geral Browser v0.17 (GeckoView, arm64). Download langsung, install menimpa versi lama." --prerelease || gh release upload geral-browser-v0.17 geral-browser-v0.17.apk --clobber
