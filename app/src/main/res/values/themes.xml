@@ -2,10 +2,10 @@
 <resources>
     <!-- Aesthetic gelap indigo/teal selaras toolbar Nerds Browser Gecko -->
     <style name="Theme.NerdsGecko" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#0B1020</item>
-        <item name="android:statusBarColor">#0B1020</item>
-        <item name="android:navigationBarColor">#0B1020</item>
-        <item name="android:colorAccent">#14B8A6</item>
+        <item name="android:windowBackground">#0B0F1A</item>
+        <item name="android:statusBarColor">#0B0F1A</item>
+        <item name="android:navigationBarColor">#0B0F1A</item>
+        <item name="android:colorAccent">#7C5CFF</item>
         <item name="android:textColorPrimary">#E8ECF8</item>
     </style>
 </resources>

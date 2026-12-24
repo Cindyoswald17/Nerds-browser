@@ -1,0 +1,94 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tools Nerds Browser</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:sans-serif;color:#f4f6ff;padding:22px 16px 40px;background:radial-gradient(600px 320px at 85% -5%,#3b2a7a 0,transparent 60%),linear-gradient(165deg,#0b0f1a,#101830)}
+h1{font-size:30px;margin:6px 0 4px}.grad{background:linear-gradient(90deg,#a78bfa,#2dd4bf);-webkit-background-clip:text;background-clip:text;color:transparent}
+.sub{color:#a7b0c6;margin:0 0 18px;line-height:1.5}.card{background:rgba(21,27,46,.92);border:1px solid #2c3860;border-radius:18px;padding:16px;margin:12px 0}
+.card h2{font-size:16px;margin:0 0 10px}label{display:block;color:#a7b0c6;font-size:12px;margin:10px 0 4px}
+input,textarea,select{width:100%;padding:12px;border-radius:12px;border:1px solid #2c3860;background:#0d1326;color:#fff;font-size:15px;outline:none}
+textarea{min-height:74px}button{margin-top:12px;width:100%;padding:13px;border:0;border-radius:999px;background:linear-gradient(90deg,#7c5cff,#0e9f8a);color:#fff;font-size:15px;font-weight:700}
+.out{white-space:pre-wrap;word-break:break-all;background:#0d1326;border:1px solid #2c3860;border-radius:12px;padding:12px;margin-top:12px;line-height:1.55;font-size:14px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}.warn{color:#ffd479;font-size:13px;line-height:1.5}
+</style></head><body>
+<h1>🧰 <span class="grad">Tools</span></h1>
+<p class="sub">Alat garap airdrop &amp; quest. Semua hitungan jalan lokal di HP, tidak dikirim ke server.</p>
+
+<div class="card"><h2>🪂 Kalkulator Airdrop</h2>
+<div class="row"><div><label>Alokasi / poin kamu</label><input id="aAlloc" type="number" inputmode="decimal" placeholder="1000"></div>
+<div><label>Total supply token</label><input id="aSupply" type="number" inputmode="decimal" placeholder="1000000000"></div></div>
+<div class="row"><div><label>FDV target (USD)</label><input id="aFdv" type="number" inputmode="decimal" placeholder="100000000"></div>
+<div><label>Kurs USD ke IDR</label><input id="aIdr" type="number" inputmode="decimal" value="16000"></div></div>
+<button onclick="airdrop()">Hitung nilai alokasi</button><div class="out" id="aOut">Harga token = FDV / supply.</div></div>
+
+<div class="card"><h2>⛽ Kalkulator Gas</h2>
+<div class="row"><div><label>Gas price (gwei)</label><input id="gPrice" type="number" inputmode="decimal" placeholder="0.1"></div>
+<div><label>Gas limit</label><input id="gLimit" type="number" inputmode="numeric" value="21000"></div></div>
+<div class="row"><div><label>Harga koin native (USD)</label><input id="gCoin" type="number" inputmode="decimal" placeholder="600"></div>
+<div><label>Kurs USD ke IDR</label><input id="gIdr" type="number" inputmode="decimal" value="16000"></div></div>
+<button onclick="gas()">Hitung biaya gas</button><div class="out" id="gOut">Transfer biasa = 21000, swap ±150000, mint ±100000.</div></div>
+
+<div class="card"><h2>🔁 Konverter Unit Kripto</h2>
+<label>Nilai</label><input id="uVal" type="number" inputmode="decimal" placeholder="1">
+<label>Dari satuan</label><select id="uFrom"><option value="18">ETH / BNB / token 18 desimal</option><option value="9">Gwei</option><option value="0">Wei</option><option value="6">USDC / USDT (6 desimal)</option><option value="9">SOL (lamport 9)</option><option value="8">BTC (satoshi 8)</option></select>
+<button onclick="units()">Konversi ke satuan terkecil &amp; utama</button><div class="out" id="uOut">—</div></div>
+
+<div class="card"><h2>🕒 Konverter Waktu &amp; Timestamp</h2>
+<label>Unix timestamp (detik atau ms)</label><input id="tVal" type="number" inputmode="numeric">
+<button onclick="ts()">Ubah ke tanggal WIB</button>
+<button onclick="nowTs()">Timestamp sekarang</button><div class="out" id="tOut">—</div></div>
+
+<div class="card"><h2>🔐 Cek Alamat Wallet</h2>
+<label>Alamat EVM / Solana</label><input id="wAddr" placeholder="0x… atau alamat Solana">
+<button onclick="wallet()">Cek format alamat</button><div class="out" id="wOut">Hanya cek format, bukan cek saldo.</div>
+<p class="warn">⚠️ Jangan pernah tempel seed phrase / private key di tools mana pun.</p></div>
+
+<div class="card"><h2>🧾 Base64 · Hex · JSON · SHA-256</h2>
+<label>Teks</label><textarea id="xText" placeholder="Tulis atau tempel teks di sini"></textarea>
+<div class="row"><button onclick="b64(1)">Encode Base64</button><button onclick="b64(0)">Decode Base64</button></div>
+<div class="row"><button onclick="hex()">Teks ke Hex</button><button onclick="jsonFmt()">Rapikan JSON</button></div>
+<button onclick="sha()">Hash SHA-256</button><div class="out" id="xOut">—</div></div>
+
+<div class="card"><h2>🔑 Generator Password</h2>
+<label>Panjang</label><input id="pLen" type="number" value="20" min="8" max="64">
+<button onclick="pass()">Buat password acak</button><div class="out" id="pOut">Dibuat lokal dengan crypto acak HP.</div></div>
+
+<div class="card"><h2>▦ QR dari Tautan / Alamat</h2>
+<label>Isi QR (tautan atau alamat publik)</label><input id="qText" placeholder="https://…">
+<button onclick="qr()">Buat QR</button><div class="out" id="qOut">QR dibuat lewat layanan gambar QR publik, jangan isi data rahasia.</div></div>
+
+<div class="card"><h2>📊 Persen &amp; APY</h2>
+<div class="row"><div><label>Modal</label><input id="yModal" type="number" inputmode="decimal" placeholder="100"></div>
+<div><label>APY %</label><input id="yApy" type="number" inputmode="decimal" placeholder="20"></div></div>
+<label>Hari</label><input id="yDays" type="number" value="30">
+<button onclick="apy()">Hitung hasil staking</button><div class="out" id="yOut">—</div></div>
+
+<script>
+const $=id=>document.getElementById(id), num=id=>parseFloat($(id).value)||0;
+const fmt=(n,d=6)=>Number(n).toLocaleString('id-ID',{maximumFractionDigits:d});
+function airdrop(){const a=num('aAlloc'),s=num('aSupply'),f=num('aFdv'),r=num('aIdr');if(!s){$('aOut').textContent='Isi total supply dulu.';return}
+const p=f/s,v=a*p;$('aOut').textContent='Harga token: $'+fmt(p,8)+'\nNilai alokasi: $'+fmt(v,2)+' ≈ Rp'+fmt(v*r,0)+'\nBagian supply: '+fmt(a/s*100,6)+'%';}
+function gas(){const fee=num('gPrice')*num('gLimit')/1e9,usd=fee*num('gCoin');
+$('gOut').textContent='Biaya: '+fmt(fee,8)+' koin native\n≈ $'+fmt(usd,4)+' ≈ Rp'+fmt(usd*num('gIdr'),0);}
+function units(){const v=num('uVal'),d=parseInt($('uFrom').value);
+$('uOut').textContent=v+' satuan utama = '+fmt(v*Math.pow(10,d),0)+' satuan terkecil\n'+v+' satuan terkecil = '+fmt(v/Math.pow(10,d),12)+' satuan utama';}
+function ts(){let v=num('tVal');if(v>1e12)v/=1000;const d=new Date(v*1000);
+$('tOut').textContent=d.toLocaleString('id-ID',{timeZone:'Asia/Jakarta'})+' WIB\nUTC: '+d.toISOString();}
+function nowTs(){const n=Date.now();$('tVal').value=Math.floor(n/1000);ts();}
+function wallet(){const a=$('wAddr').value.trim();
+if(/^0x[0-9a-fA-F]{40}$/.test(a))$('wOut').textContent='✅ Format alamat EVM valid (42 karakter).\nExplorer: etherscan.io/address/'+a;
+else if(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a))$('wOut').textContent='✅ Kemungkinan format alamat Solana valid.\nExplorer: solscan.io/account/'+a;
+else $('wOut').textContent='❌ Format tidak dikenal. Periksa lagi, jangan kirim dana dulu.';}
+function b64(enc){try{$('xOut').textContent=enc?btoa(unescape(encodeURIComponent($('xText').value))):decodeURIComponent(escape(atob($('xText').value.trim())));}
+catch(e){$('xOut').textContent='Gagal: '+e.message;}}
+function hex(){$('xOut').textContent=[...new TextEncoder().encode($('xText').value)].map(b=>b.toString(16).padStart(2,'0')).join('');}
+function jsonFmt(){try{$('xOut').textContent=JSON.stringify(JSON.parse($('xText').value),null,2);}catch(e){$('xOut').textContent='JSON tidak valid: '+e.message;}}
+async function sha(){const h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode($('xText').value));
+$('xOut').textContent=[...new Uint8Array(h)].map(b=>b.toString(16).padStart(2,'0')).join('');}
+function pass(){const c='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%^&*',n=Math.min(64,Math.max(8,num('pLen')||20));
+const a=new Uint32Array(n);crypto.getRandomValues(a);$('pOut').textContent=[...a].map(x=>c[x%c.length]).join('');}
+function qr(){const t=$('qText').value.trim();if(!t)return;
+$('qOut').innerHTML='<img alt="QR" style="width:220px;max-width:100%;background:#fff;padding:8px;border-radius:12px" src="https://api.qrserver.com/v1/create-qr-code/?size=440x440&data='+encodeURIComponent(t)+'">';}
+function apy(){const m=num('yModal'),a=num('yApy')/100,d=num('yDays');
+const gain=m*(Math.pow(1+a,d/365)-1);$('yOut').textContent='Hasil '+d+' hari: +'+fmt(gain,4)+'\nTotal: '+fmt(m+gain,4);}
+</script></body></html>

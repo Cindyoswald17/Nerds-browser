@@ -70,53 +70,59 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         prefs = getSharedPreferences(MuseBridgeService.PREFS, MODE_PRIVATE)
 
-        // Aesthetic gelap indigo/teal, toolbar DUA baris.
-        // Bug lama: 5 tombol + bilah alamat sebaris di layar ~360dp,
-        // tombol memakan semua lebar dan EditText menyusut ke ~0
-        // (tidak terlihat, tidak bisa diketik). Baris 1 khusus
-        // kembali + alamat (lebar penuh) + Buka; baris 2 chip menu.
+        // Tampilan seperti Nerds Browser v1.8/2.0 (WebView):
+        // BG #0B0F1A, SURFACE #151B2E, SURFACE2 #212B47,
+        // TEXT #F4F6FF, MUTED #A7B0C6, ACCENT #7C5CFF, TEAL #2DD4BF.
+        // Bar atas: ‹ › ⟳ + omnibox pill lebar + hitungan tab + ⋮
+        // (dulu 5 tombol sebaris menyusutkan EditText ke ~0, tidak
+        // bisa diketik). Bilah bawah: Beranda·Airdrop·Tools·Tab·Menu.
         fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
-        fun rounded(fill: String, stroke: String? = null): GradientDrawable =
+        fun rounded(fill: String, radiusDp: Int = 22): GradientDrawable =
             GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(16).toFloat()
+                cornerRadius = dp(radiusDp).toFloat()
                 setColor(Color.parseColor(fill))
-                if (stroke != null) setStroke(dp(1), Color.parseColor(stroke))
             }
-        fun chipButton(label: String, fill: String, fg: String): Button =
-            Button(this).apply {
-                text = label
-                isAllCaps = false
-                textSize = 13f
-                setTextColor(Color.parseColor(fg))
-                background = rounded(fill)
-                minWidth = 0
-                minimumWidth = 0
-                minHeight = dp(40)
-                minimumHeight = dp(40)
-                setPadding(dp(10), 0, dp(10), 0)
-            }
+        fun iconBtn(label: String): Button = Button(this).apply {
+            text = label
+            isAllCaps = false
+            textSize = 17f
+            setTextColor(Color.parseColor("#F4F6FF"))
+            setBackgroundColor(Color.TRANSPARENT)
+            minWidth = dp(38)
+            minimumWidth = dp(38)
+            minHeight = dp(44)
+            minimumHeight = dp(44)
+            setPadding(dp(2), 0, dp(2), 0)
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(44))
+        }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#0B1020"))
+            setBackgroundColor(Color.parseColor("#0B0F1A"))
         }
 
         val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), dp(10), dp(10), dp(4))
+            setPadding(dp(4), dp(6), dp(4), dp(2))
+            setBackgroundColor(Color.parseColor("#0B0F1A"))
         }
-        val backButton = chipButton("‹", "#1A2340", "#E8ECF8").apply {
-            textSize = 20f
-            layoutParams = LinearLayout.LayoutParams(dp(44), dp(46))
+        val backButton = iconBtn("‹").apply {
             setOnClickListener { session.goBack() }
         }
-        addressBar = EditText(this).apply {
-            hint = "Alamat atau kata kunci"
-            setHintTextColor(Color.parseColor("#8A94B8"))
-            setTextColor(Color.WHITE)
+        val fwdButton = iconBtn("›").apply {
+            setOnClickListener { session.goForward() }
+        }
+        val reloadButton = iconBtn("⟳").apply {
             textSize = 15f
+            setOnClickListener { session.reload() }
+        }
+        addressBar = EditText(this).apply {
+            hint = "Cari atau ketik alamat situs"
+            setHintTextColor(Color.parseColor("#A7B0C6"))
+            setTextColor(Color.parseColor("#F4F6FF"))
+            textSize = 14f
             isSingleLine = true
             isFocusable = true
             isFocusableInTouchMode = true
@@ -125,11 +131,11 @@ class MainActivity : Activity() {
                 InputType.TYPE_TEXT_VARIATION_URI or
                 InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             imeOptions = EditorInfo.IME_ACTION_GO
-            background = rounded("#161E38", "#2A3766")
-            setPadding(dp(14), 0, dp(14), 0)
+            background = rounded("#151B2E", 22)
+            setPadding(dp(16), dp(9), dp(16), dp(9))
             layoutParams = LinearLayout.LayoutParams(
-                0, dp(46), 1f
-            ).apply { setMargins(dp(8), 0, dp(8), 0) }
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            ).apply { setMargins(dp(2), 0, dp(2), 0) }
             setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == EditorInfo.IME_ACTION_GO) {
                     loadFromAddressBar()
@@ -139,41 +145,64 @@ class MainActivity : Activity() {
                 }
             }
         }
-        val goButton = chipButton("Buka", "#0D9488", "#FFFFFF").apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, dp(46)
-            )
-            setOnClickListener { loadFromAddressBar() }
+        val tabCount = TextView(this).apply {
+            text = "1"
+            textSize = 14f
+            setTextColor(Color.parseColor("#F4F6FF"))
+            gravity = Gravity.CENTER
+            background = rounded("#212B47", 8)
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            setOnClickListener { showTabDialog() }
+        }
+        val menuButton = iconBtn("⋮").apply {
+            setOnClickListener { showMainMenu() }
         }
         toolbar.addView(backButton)
+        toolbar.addView(fwdButton)
+        toolbar.addView(reloadButton)
         toolbar.addView(addressBar)
-        toolbar.addView(goButton)
+        toolbar.addView(tabCount)
+        toolbar.addView(menuButton)
 
-        val menuRow = LinearLayout(this).apply {
+        // Bilah bawah persis v1.8: Beranda · Airdrop · Tools · Tab · Menu
+        val bottomBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(10), dp(2), dp(10), dp(6))
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#151B2E"))
+            setPadding(dp(4), dp(4), dp(4), dp(6))
         }
-        val extButton = chipButton("🧩 Ekstensi", "#1A2340", "#C7D2FE").apply {
-            layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
-                .apply { setMargins(0, 0, dp(6), 0) }
-            setOnClickListener { showExtensionDialog() }
+        val bottomLabels = listOf(
+            "🏠\nBeranda", "🪂\nAirdrop", "🧰\nTools", "▦\nTab", "⋮\nMenu"
+        )
+        bottomLabels.forEachIndexed { idx, label ->
+            val b = Button(this).apply {
+                text = label
+                isAllCaps = false
+                textSize = 11f
+                setTextColor(Color.parseColor("#F4F6FF"))
+                setBackgroundColor(Color.TRANSPARENT)
+                minWidth = 0
+                minimumWidth = 0
+                setPadding(dp(2), dp(4), dp(2), dp(4))
+                layoutParams = LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                )
+                setOnClickListener {
+                    when (idx) {
+                        0 -> session.loadUri("file:///android_asset/home.html")
+                        1 -> showAirdropDialog()
+                        2 -> session.loadUri("file:///android_asset/tools.html")
+                        3 -> showTabDialog()
+                        else -> showMainMenu()
+                    }
+                }
+            }
+            bottomBar.addView(b)
         }
-        val museButton = chipButton("✦ Muse", "#1A2340", "#5EEAD4").apply {
-            layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
-                .apply { setMargins(0, 0, dp(6), 0) }
-            setOnClickListener { showMuseDialog() }
-        }
-        val desktopButton = chipButton("🖥 Desktop", "#1A2340", "#C7D2FE").apply {
-            layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
-            setOnClickListener { toggleDesktopMode() }
-        }
-        menuRow.addView(extButton)
-        menuRow.addView(museButton)
-        menuRow.addView(desktopButton)
 
         statusBar = TextView(this).apply {
             text = "Nerds Browser Gecko — memuat engine…"
-            setTextColor(Color.parseColor("#7DD3C8"))
+            setTextColor(Color.parseColor("#A7B0C6"))
             setPadding(dp(14), dp(2), dp(14), dp(6))
             textSize = 11f
         }
@@ -185,9 +214,9 @@ class MainActivity : Activity() {
         }
 
         root.addView(toolbar)
-        root.addView(menuRow)
         root.addView(statusBar)
         root.addView(geckoView)
+        root.addView(bottomBar)
         setContentView(root)
 
         runtime = sharedRuntime ?: GeckoRuntime.create(this).also { sharedRuntime = it }
@@ -217,7 +246,7 @@ class MainActivity : Activity() {
 
         val startUrl = intent?.dataString
         session.loadUri(
-            if (!startUrl.isNullOrEmpty()) startUrl else "https://example.com"
+            if (!startUrl.isNullOrEmpty()) startUrl else "file:///android_asset/home.html"
         )
     }
 
@@ -235,6 +264,46 @@ class MainActivity : Activity() {
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE)
             as? InputMethodManager
         imm?.hideSoftInputFromWindow(addressBar.windowToken, 0)
+    }
+
+
+    private fun showMainMenu() {
+        val options = arrayOf(
+            "🧩 Ekstensi", "✦ Konektor Muse", "🖥 Mode desktop", "⟳ Muat ulang"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Menu")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> showExtensionDialog()
+                    1 -> showMuseDialog()
+                    2 -> toggleDesktopMode()
+                    else -> session.reload()
+                }
+            }
+            .show()
+    }
+
+    private fun showTabDialog() {
+        AlertDialog.Builder(this)
+            .setTitle("Tab (1)")
+            .setMessage(currentUrl)
+            .setPositiveButton("Tutup", null)
+            .show()
+    }
+
+    private fun showAirdropDialog() {
+        val names = arrayOf("Galxe", "Layer3", "Zealy", "QuestN", "Superteam Earn", "TaskOn")
+        val urls = arrayOf(
+            "https://app.galxe.com", "https://layer3.xyz", "https://zealy.io",
+            "https://app.questn.com", "https://superteam.fun/earn",
+            "https://taskon.xyz"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("🪂 Pusat Airdrop — wallet burner saja")
+            .setItems(names) { _, which -> session.loadUri(urls[which]) }
+            .setNegativeButton("Tutup", null)
+            .show()
     }
 
     private fun installBridgeExtension() {
