@@ -24,7 +24,7 @@ jobs:
       # gradle-wrapper.jar (biner) tidak ikut snapshot push teks,
       # jadi CI memakai Gradle 8.7 resmi langsung, bukan ./gradlew.
       - name: Setup Gradle 8.7
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: "8.7"
 
