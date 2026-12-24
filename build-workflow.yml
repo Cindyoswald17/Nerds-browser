@@ -1,0 +1,46 @@
+name: Build Nerds Browser Gecko APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      # android-actions/setup-android@v3 gagal di runner ubuntu-latest
+      # sekarang: sdkmanager bawaan runner versi 20.0 dianggap "wrong
+      # version", lalu action mengunduh commandline-tools lama dan
+      # crash saat menerima lisensi (run 51629835963, 25 Des 2026).
+      # Runner GitHub sudah membawa Android SDK terpasang, jadi pakai
+      # sdkmanager bawaannya langsung tanpa action setup.
+      - name: Install NDK dan CMake
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          yes | "$SDKMANAGER" "ndk;26.3.11579264" "cmake;3.22.1" "platforms;android-35" "build-tools;35.0.0"
+
+      # gradle-wrapper.jar (biner) tidak ikut snapshot push teks,
+      # jadi CI memakai Gradle 8.7 resmi langsung, bukan ./gradlew.
+      - name: Setup Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Build Debug APK
+        run: gradle assembleDebug --no-daemon
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: nerds-browser-gecko-arm64-debug
+          path: app/build/outputs/apk/debug/*.apk
