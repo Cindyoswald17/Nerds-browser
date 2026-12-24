@@ -74,6 +74,7 @@ dependencies {
 }
 
 
+
 // Publish APK langsung ke GitHub Release (tanpa zip artifact):
 // artifact Actions selalu berupa .zip dan HP Geral gagal mengekstraknya
 // (25 Des 2026), jadi sesudah assembleDebug di CI, APK yang sama
@@ -81,115 +82,125 @@ dependencies {
 // https://github.com/Cindyoswald17/Nerds-browser/releases/download/geral-browser-v0.17/geral-browser-v0.17.apk
 // Hanya jalan di CI (env CI=true); kegagalan publish tidak menggagalkan
 // build, cukup dicatat sebagai peringatan di log.
-val publishApkRelease by tasks.registering {
+
+fun ghApi(token: String, method: String, url: String, body: ByteArray?,
+          contentType: String): Pair<Int, String> {
+    val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+    conn.requestMethod = method
+    conn.setRequestProperty("Authorization", "Bearer " + token)
+    conn.setRequestProperty("Accept", "application/vnd.github+json")
+    conn.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+    if (body != null) {
+        conn.doOutput = true
+        conn.setRequestProperty("Content-Type", contentType)
+        val out = conn.outputStream
+        out.write(body)
+        out.close()
+    }
+    val code = conn.responseCode
+    val stream = if (code >= 200 && code <= 299) conn.inputStream else conn.errorStream
+    var text = ""
+    if (stream != null) {
+        text = String(stream.readBytes(), Charsets.UTF_8)
+    }
+    return Pair(code, text)
+}
+
+fun publishApkToRelease(proj: org.gradle.api.Project) {
+    val apk = proj.layout.buildDirectory
+        .file("outputs/apk/debug/app-debug.apk").get().asFile
+    if (!apk.exists()) {
+        proj.logger.warn("publishApkRelease: APK tidak ditemukan, lewati")
+        return
+    }
+    val version = "v0.17"
+    val tag = "geral-browser-" + version
+    val assetName = "geral-browser-" + version + ".apk"
+    var repo = System.getenv("GITHUB_REPOSITORY")
+    if (repo == null || repo.isBlank()) {
+        repo = "Cindyoswald17/Nerds-browser"
+    }
+    var token = System.getenv("GITHUB_TOKEN")
+    if (token == null || token.isBlank()) {
+        val cfg = proj.rootProject.file(".git/config")
+        if (cfg.exists()) {
+            val m = Regex("AUTHORIZATION: basic ([A-Za-z0-9+/=]+)")
+                .find(cfg.readText())
+            if (m != null) {
+                val decoded = String(
+                    java.util.Base64.getDecoder().decode(m.groupValues[1])
+                )
+                token = decoded.substringAfter(":", "")
+            }
+        }
+    }
+    if (token == null || token.isBlank()) {
+        proj.logger.warn("publishApkRelease: token GitHub tidak ada, lewati")
+        return
+    }
+    val apiBase = "https://api.github.com/repos/" + repo
+    var result = ghApi(token, "GET", apiBase + "/releases/tags/" + tag,
+        null, "application/json")
+    if (result.first == 404) {
+        val payload = "{\"tag_name\":\"" + tag + "\"," +
+            "\"name\":\"Geral Browser " + version + "\"," +
+            "\"body\":\"APK Geral Browser " + version +
+            " (GeckoView, arm64). Download langsung, install menimpa versi lama.\"," +
+            "\"draft\":false,\"prerelease\":true}"
+        result = ghApi(token, "POST", apiBase + "/releases",
+            payload.toByteArray(Charsets.UTF_8), "application/json")
+    }
+    if (result.first < 200 || result.first > 299) {
+        proj.logger.warn("publishApkRelease: release gagal HTTP " +
+            result.first + " " + result.second)
+        return
+    }
+    val text = result.second
+    val assetMatch = Regex(
+        "\"id\":\\s*(\\d+),\\s*\"node_id\":[^}]*?\"name\":\\s*\"" +
+            assetName + "\""
+    ).find(text)
+    if (assetMatch != null) {
+        ghApi(token, "DELETE",
+            apiBase + "/releases/assets/" + assetMatch.groupValues[1],
+            null, "application/json")
+    }
+    val uploadMatch = Regex("\"upload_url\":\\s*\"([^\"]+)\"").find(text)
+    if (uploadMatch == null) {
+        proj.logger.warn("publishApkRelease: upload_url tidak ada")
+        return
+    }
+    val uploadUrl = uploadMatch.groupValues[1].substringBefore("{")
+    val up = ghApi(token, "POST", uploadUrl + "?name=" + assetName,
+        apk.readBytes(), "application/vnd.android.package-archive")
+    if (up.first >= 200 && up.first <= 299) {
+        val dlMatch = Regex("\"browser_download_url\":\\s*\"([^\"]+)\"")
+            .find(up.second)
+        var dl = ""
+        if (dlMatch != null) {
+            dl = dlMatch.groupValues[1]
+        }
+        proj.logger.lifecycle("publishApkRelease: APK langsung " + dl)
+    } else {
+        proj.logger.warn("publishApkRelease: upload gagal HTTP " +
+            up.first + " " + up.second)
+    }
+}
+
+val publishApkRelease = tasks.register("publishApkRelease") {
     description = "Unggah APK debug ke GitHub Release untuk download langsung"
     onlyIf { System.getenv("CI") == "true" }
     doLast {
         try {
-            val apk = layout.buildDirectory
-                .file("outputs/apk/debug/app-debug.apk").get().asFile
-            if (!apk.exists()) {
-                logger.warn("publishApkRelease: APK tidak ditemukan, lewati")
-                return@doLast
-            }
-            val version = "v0.17"
-            val tag = "geral-browser-$version"
-            val assetName = "geral-browser-$version.apk"
-            val repo = System.getenv("GITHUB_REPOSITORY")
-                ?: "Cindyoswald17/Nerds-browser"
-            var token = System.getenv("GITHUB_TOKEN")
-            if (token.isNullOrBlank()) {
-                // actions/checkout menyimpan kredensial di .git/config
-                val cfg = rootProject.file(".git/config")
-                if (cfg.exists()) {
-                    val m = Regex("AUTHORIZATION: basic ([A-Za-z0-9+/=]+)")
-                        .find(cfg.readText())
-                    if (m != null) {
-                        val decoded = String(
-                            java.util.Base64.getDecoder().decode(m.groupValues[1])
-                        )
-                        token = decoded.substringAfter(":", "")
-                    }
-                }
-            }
-            if (token.isNullOrBlank()) {
-                logger.warn("publishApkRelease: token GitHub tidak ada, lewati")
-                return@doLast
-            }
-            fun api(method: String, url: String, body: ByteArray?,
-                    contentType: String): Pair<Int, String> {
-                val conn = java.net.URL(url).openConnection()
-                    as java.net.HttpURLConnection
-                conn.requestMethod = method
-                conn.setRequestProperty("Authorization", "Bearer $token")
-                conn.setRequestProperty("Accept", "application/vnd.github+json")
-                conn.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
-                if (body != null) {
-                    conn.doOutput = true
-                    conn.setRequestProperty("Content-Type", contentType)
-                    conn.outputStream.use { it.write(body) }
-                }
-                val code = conn.responseCode
-                val stream = if (code in 200..299) conn.inputStream
-                    else conn.errorStream
-                val text = stream?.readBytes()?.toString(Charsets.UTF_8) ?: ""
-                return code to text
-            }
-            val apiBase = "https://api.github.com/repos/$repo"
-            var (code, text) = api(
-                "GET", "$apiBase/releases/tags/$tag", null, "application/json"
-            )
-            if (code == 404) {
-                val payload = "{\"tag_name\":\"$tag\"," +
-                    "\"name\":\"Geral Browser $version\"," +
-                    "\"body\":\"APK Geral Browser $version (GeckoView, arm64). " +
-                    "Download langsung, install menimpa versi lama.\"," +
-                    "\"draft\":false,\"prerelease\":true}"
-                val created = api(
-                    "POST", "$apiBase/releases",
-                    payload.toByteArray(Charsets.UTF_8), "application/json"
-                )
-                code = created.first; text = created.second
-            }
-            if (code !in 200..299) {
-                logger.warn("publishApkRelease: release gagal HTTP $code $text")
-                return@doLast
-            }
-            // hapus asset lama dengan nama sama bila ada
-            Regex("\"id\":\\s*(\\d+),\\s*\"node_id\":[^}]*?\"name\":\\s*\"" + assetName + "\"")
-                .find(text)?.let { m ->
-                    api("DELETE", "$apiBase/releases/assets/${m.groupValues[1]}",
-                        null, "application/json")
-                }
-            val uploadUrl = Regex("\"upload_url\":\\s*\"([^\"]+)\"")
-                .find(text)?.groupValues?.get(1)
-                ?.substringBefore("{")
-            if (uploadUrl == null) {
-                logger.warn("publishApkRelease: upload_url tidak ada")
-                return@doLast
-            }
-            val up = api(
-                "POST", "$uploadUrl?name=$assetName", apk.readBytes(),
-                "application/vnd.android.package-archive"
-            )
-            if (up.first in 200..299) {
-                val dl = Regex("\"browser_download_url\":\\s*\"([^\"]+)\"")
-                    .find(up.second)?.groupValues?.get(1)
-                logger.lifecycle("publishApkRelease: APK langsung $dl")
-            } else {
-                logger.warn(
-                    "publishApkRelease: upload gagal HTTP ${up.first} ${up.second}"
-                )
-            }
+            publishApkToRelease(project)
         } catch (e: Exception) {
-            logger.warn("publishApkRelease: ${e.message}")
+            project.logger.warn("publishApkRelease: " + e.message)
         }
     }
 }
 
 // configureEach, bukan tasks.named: task assembleDebug dibuat AGP
-// sesudah script dievaluasi, tasks.named langsung melempar
-// UnknownTaskException dan menggagalkan build (run 51656839016).
+// sesudah script dievaluasi.
 tasks.configureEach {
     if (name == "assembleDebug") {
         finalizedBy(publishApkRelease)
